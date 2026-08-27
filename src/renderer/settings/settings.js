@@ -220,47 +220,42 @@ function renderFragmentOverrides() {
   if (!host) return;
   host.innerHTML = '';
   const ap = state.config.appearance;
+  ap.fragments = Array.isArray(ap.fragments) ? ap.fragments : [];
+  while (ap.fragments.length < 3) ap.fragments.push({});
+
   const n = Math.min(3, Math.max(1, Number(ap.segments) || 1));
   if (n < 2) return;
 
+  host.append(el('h2', {}, 'Per fragment'));
   host.append(el('p', { class: 'hint' },
-    'Per fragment kun je hieronder afwijken van de algemene instellingen. Zet "afwijkend" aan om een waarde te overschrijven.'));
+    'Elk fragment is los in te stellen. De velden staan voorgevuld met de algemene waarde — wijzig wat je anders wilt. ' +
+    '"Gelijk aan balk" wist alle afwijkingen van dat fragment.'));
 
   for (let i = 0; i < n; i++) {
     const frag = ap.fragments[i] || (ap.fragments[i] = {});
-    const block = el('div', { class: 'source' });
     const grid = el('div', { class: 'field-grid' });
-    block.append(el('div', { class: 'head' }, el('span', { class: 'name' }, `Fragment ${i + 1}`)),
+    const reset = el('button', {
+      class: 'ghost',
+      onclick: () => {
+        ap.fragments[i] = {};
+        pushAppearance({ fragments: ap.fragments });
+        renderFragmentOverrides();
+        updatePreview();
+      },
+    }, 'Gelijk aan balk');
+    const block = el('div', { class: 'source' },
+      el('div', { class: 'head' },
+        el('span', { class: 'name' }, `Fragment ${i + 1}`), el('span', { class: 'spacer' }), reset),
       el('div', { class: 'body' }, grid));
 
     for (const key of FRAGMENT_KEYS) {
       const c = APPEARANCE_CONTROLS.find((x) => x.key === key);
       const id = `frag-${i}-${key}`;
-      const isSet = () => hasVal(frag[key]);
-
-      const chk = el('input', { type: 'checkbox', title: 'afwijkend van algemeen' });
-      chk.checked = isSet();
-
-      const ctlWrap = el('span', {});
-      const rebuildCtl = () => {
-        ctlWrap.innerHTML = '';
-        const node = buildControl(c, id,
-          () => (hasVal(frag[key]) ? frag[key] : ap[key]),
-          (v) => { frag[key] = v; },
-          () => pushAppearance({ fragments: ap.fragments }));
-        const inputEl = node.querySelector ? (node.querySelector('input,select') || node) : node;
-        if (inputEl && 'disabled' in inputEl) inputEl.disabled = !chk.checked;
-        ctlWrap.append(node);
-      };
-      chk.addEventListener('change', () => {
-        if (chk.checked) frag[key] = hasVal(frag[key]) ? frag[key] : ap[key];
-        else delete frag[key];
-        rebuildCtl();
-        pushAppearance({ fragments: ap.fragments });
-      });
-      rebuildCtl();
-
-      grid.append(el('label', { for: id }, el('span', {}, chk, ' ' + c.label)), ctlWrap);
+      const node = buildControl(c, id,
+        () => (hasVal(frag[key]) ? frag[key] : ap[key]), // voorgevuld met de algemene waarde
+        (v) => { frag[key] = v; },
+        () => { pushAppearance({ fragments: ap.fragments }); updatePreview(); });
+      grid.append(el('label', { for: id }, c.label), node);
     }
     host.append(block);
   }
@@ -291,8 +286,8 @@ function updatePreview() {
 const META_FIELDS = [
   { key: 'label', label: 'Naam / label (tag)', type: 'text' },
   { key: 'color', label: 'Tag-kleur', type: 'color' },
-  { key: 'labelFont', label: 'Tag-lettertype', type: 'font', allowEmpty: true },
-  { key: 'labelSize', label: 'Tag-grootte (px)', type: 'text', hint: 'leeg = automatisch' },
+  { key: 'labelFont', label: 'Tag-lettertype', type: 'font', allowEmpty: true, clearWithEmpty: ['labelSize'] },
+  { key: 'labelSize', label: 'Tag-grootte (px)', type: 'text', hint: 'leeg = zelfde verhouding als de balk' },
   { key: 'logoData', label: 'Tag-logo', type: 'logo' },
   { key: 'segment', label: 'Fragment', type: 'select', options: [1, 2, 3], hint: 'in welk fragment van de balk' },
   { key: 'pollSeconds', label: 'Ververs-interval (s)', type: 'number', hint: '0 = alleen realtime/bij start' },
@@ -410,7 +405,15 @@ function renderSourceCard(src) {
       if (cur && !list.includes(cur)) list.unshift(cur);
       for (const fam of list) input.append(el('option', { value: fam }, fam));
       input.value = cur;
-      input.addEventListener('change', () => writeVal(input.value || ''));
+      input.addEventListener('change', () => {
+        writeVal(input.value || '');
+        // "(zelfde als balk)" -> ook de bijbehorende grootte terug naar de balk
+        if (!input.value && Array.isArray(f.clearWithEmpty)) {
+          for (const k of f.clearWithEmpty) src[k] = '';
+          scheduleSave();
+          rerender();
+        }
+      });
     } else if (f.type === 'logo') {
       input = renderLogoField(src, readVal, writeVal);
     } else if (f.type === 'color') {

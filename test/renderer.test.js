@@ -287,23 +287,40 @@ async function settingsTests() {
   ok('aantal-fragmenten in Weergave', !!window.document.getElementById('ap-segments'));
   ok('fragmentruimte-veld in Weergave', !!window.document.getElementById('ap-fragmentGap'));
 
-  // per-fragment blok verschijnt bij >=2 fragmenten
+  // per-fragment blokken verschijnen bij >=2 fragmenten, elk veld DIRECT bewerkbaar
   const segSel = window.document.getElementById('ap-segments');
   segSel.value = '2';
   segSel.dispatchEvent(new window.Event('change'));
   await new Promise((r) => setTimeout(r, 30));
-  ok('per-fragment blok verschijnt bij 2 fragmenten', !!window.document.getElementById('frag-1-textColor'));
-  // "afwijkend" aanzetten voor fragment 2 tekstkleur -> schrijft naar fragments[1]
+  const f0col = window.document.getElementById('frag-0-textColor');
+  const f1col = window.document.getElementById('frag-1-textColor');
+  ok('fragment 1 én 2 hebben een tekstkleur-veld', !!f0col && !!f1col);
+  ok('fragment-velden zijn direct bewerkbaar (niet disabled)', !f0col.disabled && !f1col.disabled);
+  const f1size = window.document.getElementById('frag-1-fontSize');
+  ok('fragment-veld is voorgevuld met de algemene waarde', f1size && String(f1size.value) === '18',
+    f1size && f1size.value);
+
+  // fragment 2 tekstkleur wijzigen -> schrijft direct naar fragments[1]
   calls.length = 0;
-  const fragChk = window.document.querySelector('label[for="frag-1-textColor"] input[type="checkbox"]');
-  ok('afwijkend-checkbox aanwezig', !!fragChk);
-  fragChk.checked = true;
-  fragChk.dispatchEvent(new window.Event('change'));
+  f1col.value = '#00ff00';
+  f1col.dispatchEvent(new window.Event('input'));
   await new Promise((r) => setTimeout(r, 250));
   const fragCall = calls.find((c) => c.scope === 'appearance' && c.patch.appearance && c.patch.appearance.fragments);
-  ok('fragment-override verstuurd', !!fragCall, JSON.stringify(calls));
-  ok('fragments[1] heeft nu een textColor', server.appearance.fragments && hasV(server.appearance.fragments[1] && server.appearance.fragments[1].textColor),
+  ok('fragment-wijziging automatisch verstuurd', !!fragCall, JSON.stringify(calls));
+  ok('fragments[1].textColor = #00ff00', server.appearance.fragments && server.appearance.fragments[1].textColor === '#00ff00',
     JSON.stringify(server.appearance.fragments));
+  ok('fragments[0] blijft leeg (erft de balk)', server.appearance.fragments && Object.keys(server.appearance.fragments[0]).length === 0,
+    JSON.stringify(server.appearance.fragments[0]));
+
+  // "Gelijk aan balk" wist alle afwijkingen van fragment 2
+  calls.length = 0;
+  const resetBtns = [...window.document.querySelectorAll('#fragment-overrides button')].filter((b) => b.textContent === 'Gelijk aan balk');
+  ok('een "Gelijk aan balk"-knop per fragment', resetBtns.length === 2, 'aantal: ' + resetBtns.length);
+  resetBtns[1].dispatchEvent(new window.Event('click'));
+  await new Promise((r) => setTimeout(r, 250));
+  ok('na "Gelijk aan balk" is fragment 2 weer leeg', Object.keys(server.appearance.fragments[1]).length === 0,
+    JSON.stringify(server.appearance.fragments[1]));
+
   segSel.value = '1';
   segSel.dispatchEvent(new window.Event('change'));
   await new Promise((r) => setTimeout(r, 30));
@@ -330,6 +347,16 @@ async function settingsTests() {
   lsz.dispatchEvent(new window.Event('input'));
   await new Promise((r) => setTimeout(r, 550));
   ok('tag-grootte per bron opgeslagen', server.sources[0].labelSize === '13px', JSON.stringify(server.sources[0].labelSize));
+
+  // tag-lettertype op "(zelfde als balk)" -> wist ook de tag-grootte
+  const lft = window.document.getElementById('f-src1-labelFont');
+  ok('tag-lettertype-veld heeft optie "(zelfde als balk)"',
+    [...lft.options].some((o) => o.value === '' && /zelfde als balk/i.test(o.textContent)));
+  lft.value = '';
+  lft.dispatchEvent(new window.Event('change'));
+  await new Promise((r) => setTimeout(r, 550));
+  ok('"(zelfde als balk)" wist ook tag-grootte', server.sources[0].labelSize === '' || server.sources[0].labelSize == null,
+    JSON.stringify(server.sources[0].labelSize));
 }
 
 (async () => {
