@@ -26,29 +26,30 @@ let lastItems = [];
 // ---------------------------------------------------------------------------
 // Single instance
 // ---------------------------------------------------------------------------
+process.on('uncaughtException', (e) => console.error('[uncaughtException]', e && e.stack ? e.stack : e));
+process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e && e.stack ? e.stack : e));
+
 if (!app.requestSingleInstanceLock()) {
+  console.error('[start] er draait al een TickerLine-instantie; deze wordt afgesloten.');
   app.quit();
 } else {
   app.on('second-instance', () => openSettings());
-  app.whenReady().then(init);
+  app.whenReady().then(() => {
+    try {
+      init();
+    } catch (e) {
+      console.error('[init] FATALE fout:', e && e.stack ? e.stack : e);
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Init
 // ---------------------------------------------------------------------------
 function init() {
+  // --- essentieel: config, IPC, aggregator, ticker-venster -------------------
   config = new Config();
   aggregator = new Aggregator({ config, secrets });
-
-  createTickerWindow();
-
-  tray = createTray({
-    isEnabled: () => config.get().enabled,
-    onToggle: () => setEnabled(!config.get().enabled),
-    onSettings: openSettings,
-    onRefresh: () => aggregator.refreshNow(),
-    onQuit: () => { quitting = true; app.quit(); },
-  });
 
   aggregator.on('items', (items) => {
     lastItems = items;
@@ -57,8 +58,8 @@ function init() {
   aggregator.on('status', (status) => sendToSettings(CH.STATUS_UPDATE, status));
   config.on('changed', (data) => sendToSettings(CH.CONFIG_CHANGED, publicConfig(data)));
 
-  registerHotkeyFromConfig();
-  applyAutostart();
+  registerIpc();
+  createTickerWindow();
 
   // Inventaris van geladen bronnen (zonder secrets) -> zichtbaar in de terminal.
   const cfgNow = config.get();
@@ -72,15 +73,28 @@ function init() {
   }
 
   aggregator.start();
-
   setEnabled(config.get().enabled, /*persist*/ false);
 
-  // Scherm-aanpassingen -> herposities de balk (resolutie, monitor toevoegen/weghalen).
   for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) {
     screen.on(ev, () => layoutTicker());
   }
 
-  registerIpc();
+  // --- niet-essentieel: tray, sneltoets, autostart (mogen falen) ------------
+  try {
+    tray = createTray({
+      isEnabled: () => config.get().enabled,
+      onToggle: () => setEnabled(!config.get().enabled),
+      onSettings: openSettings,
+      onRefresh: () => aggregator.refreshNow(),
+      onQuit: () => { quitting = true; app.quit(); },
+    });
+  } catch (e) {
+    console.error('[tray] aanmaken mislukt (geen tray-icoon):', e.message);
+    openSettings(); // zonder tray heeft de gebruiker anders geen ingang
+  }
+
+  try { registerHotkeyFromConfig(); } catch (e) { console.error('[hotkey]', e.message); }
+  try { applyAutostart(); } catch (e) { console.error('[autostart]', e.message); }
 
   if (isDev) openSettings();
 }
