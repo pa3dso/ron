@@ -24,6 +24,7 @@ class Aggregator extends EventEmitter {
     this.timers = new Map(); // sourceId -> interval handle
     this.disposers = new Map(); // sourceId -> stop-fn (subscribe/watch)
     this.buckets = new Map(); // sourceId -> Map(hash -> item)
+    this._inflight = new Set(); // sourceId's met een lopende ophaalronde
     this.status = {};
     this.running = false;
   }
@@ -130,6 +131,9 @@ class Aggregator extends EventEmitter {
   async _runOnce(source) {
     const mod = getSource(source.type);
     if (!mod || typeof mod.fetchItems !== 'function') return;
+    // Niet stapelen: als er al een ophaalronde voor deze bron loopt, sla over.
+    if (this._inflight.has(source.id)) return;
+    this._inflight.add(source.id);
     try {
       const items = await mod.fetchItems(source, this._ctxFor(source));
       this._ingest(source, items, /*replace*/ true);
@@ -138,6 +142,8 @@ class Aggregator extends EventEmitter {
     } catch (e) {
       this._setStatus(source.id, { ok: false, error: e.message, lastRun: Date.now() });
       console.warn(`[bron ${source.id}/${source.type}] FOUT: ${e.message}`);
+    } finally {
+      this._inflight.delete(source.id);
     }
   }
 
