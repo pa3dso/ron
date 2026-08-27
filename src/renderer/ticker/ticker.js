@@ -139,10 +139,13 @@ bar.addEventListener('mouseleave', () => { paused = false; });
 if (window.ticker) {
   window.ticker.onStyle(applyStyle);
   window.ticker.onItems((next) => {
-    const key = JSON.stringify((next || []).map((i) => i.id));
+    const arr = Array.isArray(next) ? next : [];
+    // Sleutel bevat ook tekst/label/kleur, zodat een hernoemde of herkleurde bron
+    // (zelfde item-id's) de balk tóch meteen vernieuwt.
+    const key = JSON.stringify(arr.map((i) => [i.id, i.text, i.label, i.color]));
     if (key === itemsKey) return;
     itemsKey = key;
-    items = Array.isArray(next) ? next : [];
+    items = arr;
     build();
   });
   window.ticker.onEnabled((on) => { enabled = !!on; });
