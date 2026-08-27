@@ -113,12 +113,19 @@ app.on('before-quit', () => {
 // ---------------------------------------------------------------------------
 // Ticker window
 // ---------------------------------------------------------------------------
+// '#rrggbb' -> '#rrggbb' (validatie); anders donkere fallback.
+function solidHex(v) {
+  return /^#[0-9a-f]{6}$/i.test(String(v || '')) ? v : '#101014';
+}
+
 function createTickerWindow() {
+  const transparent = !!config.get().appearance.windowTransparent;
   tickerWin = new BrowserWindow({
     width: 800,
     height: 34,
     frame: false,
-    transparent: true,
+    transparent,
+    backgroundColor: transparent ? '#00000000' : solidHex(config.get().appearance.bgColor),
     hasShadow: false,
     resizable: false,
     movable: false,
@@ -204,7 +211,25 @@ function setEnabled(on, persist = true) {
 }
 
 function pushStyle() {
-  sendToTicker(CH.TICKER_SET_STYLE, config.get().appearance);
+  const ap = config.get().appearance;
+  sendToTicker(CH.TICKER_SET_STYLE, ap);
+  if (tickerWin && !tickerWin.isDestroyed()) {
+    // Bij een ondoorzichtig venster ook de vensterachtergrond meekleuren,
+    // en een hertekening forceren (transparante vensters updaten soms niet vanzelf).
+    if (!ap.windowTransparent) {
+      try { tickerWin.setBackgroundColor(solidHex(ap.bgColor)); } catch {}
+    }
+    try { tickerWin.webContents.invalidate(); } catch {}
+  }
+}
+
+// Venster opnieuw opbouwen (nodig bij het omzetten van doorzichtig <-> ondoorzichtig).
+function recreateTickerWindow() {
+  const wasEnabled = config.get().enabled;
+  try { appbar.removeAppBar(tickerWin); } catch {}
+  if (tickerWin && !tickerWin.isDestroyed()) tickerWin.destroy();
+  createTickerWindow();
+  if (wasEnabled) setEnabled(true, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -330,8 +355,12 @@ function registerIpc() {
     config.set(patch);
     switch (scope) {
       case 'appearance':
-        pushStyle();
-        if (patch.appearance && ('barHeight' in patch.appearance)) layoutTicker();
+        if (patch.appearance && ('windowTransparent' in patch.appearance)) {
+          recreateTickerWindow(); // transparent is alleen bij aanmaak te zetten
+        } else {
+          pushStyle();
+          if (patch.appearance && ('barHeight' in patch.appearance)) layoutTicker();
+        }
         break;
       case 'sources':
         aggregator.reload();

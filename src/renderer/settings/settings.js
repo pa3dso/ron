@@ -31,6 +31,21 @@ function setPath(o, p, v) {
 }
 const nestedPatch = (p, v) => setPath({}, p, v);
 
+// Diep in-place samenvoegen: behoudt bestaande object-referenties (belangrijk omdat
+// render-functies state.config.appearance vasthouden in closures).
+function deepAssign(target, src) {
+  if (!src || typeof src !== 'object') return target;
+  for (const k of Object.keys(src)) {
+    const sv = src[k];
+    if (sv && typeof sv === 'object' && !Array.isArray(sv) && target[k] && typeof target[k] === 'object') {
+      deepAssign(target[k], sv);
+    } else {
+      target[k] = sv;
+    }
+  }
+  return target;
+}
+
 const DEFAULT_POLL = { rss: 300, homeassistant: 60, email: 120, textfile: 30, webscrape: 600 };
 
 // ---------------------------------------------------------------------------
@@ -38,22 +53,31 @@ let state = { config: null, schemas: {}, status: {} };
 let fonts = [];
 let displays = [];
 
-async function init() {
+async function loadState() {
   const r = await window.api.getConfig();
   state.config = r.config;
   state.schemas = r.schemas || {};
   state.status = r.status || {};
   [fonts, displays] = await Promise.all([window.api.listFonts(), window.api.listDisplays()]);
+}
 
-  setupTabs();
+function renderAll() {
   renderMaster();
   renderAppearance();
   renderAddTypes();
   renderSources();
   renderGeneral();
+}
+
+async function init() {
+  await loadState();
+  setupTabs();
+  renderAll();
 
   window.api.onStatus((s) => { state.status = s; updateStatusBadges(); });
-  window.api.onConfigChanged((cfg) => { state.config = cfg; });
+  // In-place samenvoegen i.p.v. state.config vervangen, zodat closures die
+  // state.config(.appearance) vasthouden geldig blijven.
+  window.api.onConfigChanged((cfg) => { if (cfg) deepAssign(state.config, cfg); });
 }
 
 // ---------------------------------------------------------------------------
@@ -73,11 +97,11 @@ function renderMaster() {
   const sync = () => { lab.textContent = t.checked ? 'Tickerbalk aan' : 'Tickerbalk uit'; };
   t.checked = !!state.config.enabled;
   sync();
-  t.addEventListener('change', async () => {
+  t.onchange = async () => {
     state.config.enabled = t.checked;
     sync();
     await window.api.setConfig('general', { enabled: t.checked });
-  });
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -97,6 +121,7 @@ const APPEARANCE_CONTROLS = [
   { key: 'direction', label: 'Looprichting', type: 'select', options: [['rtl', 'Naar links'], ['ltr', 'Naar rechts']] },
   { key: 'pauseOnHover', label: 'Pauze bij muis-over', type: 'bool' },
   { key: 'showSourceLabel', label: 'Bronlabel tonen', type: 'bool' },
+  { key: 'windowTransparent', label: 'Doorzichtig venster', type: 'bool' },
 ];
 
 // Accumuleer deel-patches: bij snel achter elkaar wijzigen (kleur, dan font, dan grootte)
@@ -462,11 +487,39 @@ function renderGeneral() {
     grid.append(el('label', { for: id }, c.label), c.hint ? el('div', {}, input, ' ', el('span', { class: 'hint' }, c.hint)) : input);
   }
 
-  document.getElementById('export-cfg').onclick = () => window.api.exportConfig();
-  document.getElementById('import-cfg').onclick = async () => {
-    const r = await window.api.importConfig();
-    if (r) location.reload();
+  document.getElementById('export-cfg').onclick = async () => {
+    const done = await window.api.exportConfig();
+    flash(done ? 'Config geëxporteerd.' : 'Export geannuleerd.');
   };
+  document.getElementById('import-cfg').onclick = async () => {
+    let r;
+    try {
+      r = await window.api.importConfig();
+    } catch (e) {
+      flash('Import mislukt: ' + (e.message || e));
+      return;
+    }
+    if (!r) { flash('Import geannuleerd.'); return; }
+    // config is toegepast in main; hier de UI opnieuw opbouwen (geen page-reload).
+    await loadState();
+    renderAll();
+    flash('Config geïmporteerd en toegepast.');
+  };
+}
+
+function flash(msg) {
+  let n = document.getElementById('flash');
+  if (!n) {
+    n = el('div', { id: 'flash' });
+    n.style.cssText =
+      'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#232733;' +
+      'border:1px solid #3a3f4b;border-radius:8px;padding:8px 14px;font-size:13px;z-index:99;';
+    document.body.appendChild(n);
+  }
+  n.textContent = msg;
+  n.style.opacity = '1';
+  clearTimeout(flash._t);
+  flash._t = setTimeout(() => { n.style.opacity = '0'; }, 2500);
 }
 
 init();

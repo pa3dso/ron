@@ -32,6 +32,7 @@ const DEFAULTS = {
     direction: 'rtl', // 'rtl' = tekst beweegt naar links, 'ltr' = naar rechts
     pauseOnHover: true,
     showSourceLabel: true,
+    windowTransparent: false, // doorzichtig venster kan op sommige Windows/GPU's slecht hertekenen
   },
   sources: [
     {
@@ -92,7 +93,9 @@ class Config extends EventEmitter {
 
   /** Vervang de volledige config (bv. bij import). */
   replace(next) {
-    this.data = deepMerge(DEFAULTS, next);
+    const merged = deepMerge(DEFAULTS, next && typeof next === 'object' ? next : {});
+    for (const s of merged.sources || []) delete s._secrets;
+    this.data = merged;
     this._save();
     this.emit('changed', this.data);
     return this.data;

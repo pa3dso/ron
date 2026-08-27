@@ -1,0 +1,94 @@
+'use strict';
+
+/* Integratietests voor het main-proces met een Electron-stub.
+   Draai: node test/main.test.js */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { makeElectronMock, loadMain } = require('./electron-mock');
+
+let passed = 0;
+let failed = 0;
+const ok = (name, cond, extra) => {
+  if (cond) { passed++; console.log('  ✓', name); }
+  else { failed++; console.log('  ✗', name, extra != null ? '\n     ' + extra : ''); }
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-main-'));
+  const mock = makeElectronMock({
+    userData,
+    displays: [
+      { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, size: { width: 1920, height: 1080 }, scaleFactor: 1 },
+      { id: 2, bounds: { x: 1920, y: 0, width: 2560, height: 1440 }, size: { width: 2560, height: 1440 }, scaleFactor: 1 },
+    ],
+  });
+  loadMain(mock);
+  await sleep(150); // whenReady().then(init) + did-finish-load
+
+  const H = mock.ipcMain.handlers;
+  const styleEvents = () => mock.sent.filter(([c]) => c === 'ticker:setStyle');
+  const itemEvents = () => mock.sent.filter(([c]) => c === 'ticker:setItems');
+
+  console.log('\nopstart');
+  ok('15 IPC-handlers geregistreerd', Object.keys(H).length === 15, Object.keys(H).join(','));
+  ok('ticker kreeg een setStyle bij opstart', styleEvents().length >= 1);
+  ok('ticker kreeg items bij opstart', itemEvents().length >= 1);
+
+  console.log('\nconfig:set appearance -> ticker + persistentie');
+  mock.sent.length = 0;
+  await H['config:set']({}, { scope: 'appearance', patch: { appearance: { textColor: '#f20707', bgColor: '#ededed', fontSize: 30 } } });
+  const st = styleEvents().at(-1);
+  ok('setStyle verstuurd', !!st);
+  ok('setStyle.textColor = #f20707', st && st[1].textColor === '#f20707', JSON.stringify(st && st[1]));
+  ok('setStyle.fontSize = 30', st && st[1].fontSize === 30);
+  const persisted = JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
+  ok('config.json bevat textColor #f20707', persisted.appearance.textColor === '#f20707');
+  ok('config.json bevat fontSize 30', persisted.appearance.fontSize === 30);
+
+  console.log('\nconfig:set general enabled=false/true -> ticker:setEnabled');
+  mock.sent.length = 0;
+  await H['config:set']({}, { scope: 'general', patch: { enabled: false } });
+  await H['config:set']({}, { scope: 'general', patch: { enabled: true } });
+  const en = mock.sent.filter(([c]) => c === 'ticker:setEnabled').map(([, v]) => v);
+  ok('setEnabled false en true gestuurd', en.includes(false) && en.includes(true), JSON.stringify(en));
+
+  console.log('\nwindowTransparent toggle -> venster opnieuw opgebouwd, geen crash');
+  const before = mock.state.windows.length;
+  await H['config:set']({}, { scope: 'appearance', patch: { appearance: { windowTransparent: true } } });
+  await sleep(30);
+  ok('nieuw ticker-venster aangemaakt', mock.state.windows.length > before);
+  ok('oude ticker-venster vernietigd', mock.state.windows.some((w) => w._destroyed));
+
+  console.log('\nconfig:export / import');
+  const expFile = path.join(userData, 'exp.json');
+  mock.electron.dialog.showSaveDialog = async () => ({ canceled: false, filePath: expFile });
+  ok('export true', (await H['config:export']()) === true);
+  ok('exportbestand bestaat', fs.existsSync(expFile));
+
+  const impFile = path.join(userData, 'imp.json');
+  fs.writeFileSync(impFile, JSON.stringify({
+    appearance: { textColor: '#0011ff', fontFamily: 'Consolas' },
+    sources: [{ id: 'imp1', type: 'rss', label: 'Imp', enabled: true, pollSeconds: 0, maxItems: 5, cfg: { url: 'https://feeds.nos.nl/nosnieuwsalgemeen', fields: 'title', stripHtml: true }, _secrets: { x: true } }],
+  }));
+  mock.electron.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [impFile] });
+  const impRes = await H['config:import']();
+  ok('import gaf config terug', impRes && impRes.appearance.textColor === '#0011ff', JSON.stringify(impRes && impRes.appearance));
+  const afterImport = JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
+  ok('geïmporteerde textColor gepersisteerd', afterImport.appearance.textColor === '#0011ff');
+  ok('geïmporteerde bron aanwezig', afterImport.sources.some((s) => s.id === 'imp1'));
+  ok('_secrets uit gepersisteerde config gestript', afterImport.sources.every((s) => !('_secrets' in s)),
+    JSON.stringify(afterImport.sources));
+
+  console.log('\nsource:test geeft gestructureerd resultaat (geen throw)');
+  const good = await H['source:test']({}, { id: 't', type: 'rss', maxItems: 2, cfg: { url: 'https://feeds.nos.nl/nosnieuwsalgemeen', fields: 'title', stripHtml: true } });
+  ok('rss test ok:true met items', good.ok === true && Array.isArray(good.items), JSON.stringify(good).slice(0, 120));
+  const bad = await H['source:test']({}, { id: 't', type: 'email', cfg: { host: 'x.invalid', user: 'u', port: 993, tls: true } });
+  ok('email test ok:false met error-tekst', bad.ok === false && typeof bad.error === 'string', JSON.stringify(bad));
+
+  console.log(`\n${passed} ok, ${failed} fout`);
+  try { fs.rmSync(userData, { recursive: true, force: true }); } catch {}
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -1,0 +1,162 @@
+'use strict';
+
+/* Renderer-tests met jsdom: bewijzen dat weergave-instellingen echt doorkomen.
+   Draai: node test/renderer.test.js   (of: npm test) */
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { JSDOM } = require('jsdom');
+
+let passed = 0;
+let failed = 0;
+function ok(name, cond, extra) {
+  if (cond) { passed++; console.log('  ✓', name); }
+  else { failed++; console.log('  ✗', name, extra != null ? '\n     ' + extra : ''); }
+}
+const R = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+
+// ---------------------------------------------------------------------------
+async function tickerTests() {
+  console.log('\nticker.js — applyStyle zet CSS-variabelen');
+  const html = R('src/renderer/ticker/index.html');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'file:///t/' });
+  const { window } = dom;
+
+  // meet-stubs
+  Object.defineProperty(window.HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return 5000; } });
+  Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return 1920; } });
+  window.requestAnimationFrame = () => 0;
+
+  let styleCb, itemsCb, enabledCb;
+  window.ticker = {
+    onStyle: (cb) => { styleCb = cb; },
+    onItems: (cb) => { itemsCb = cb; },
+    onEnabled: (cb) => { enabledCb = cb; },
+  };
+
+  vm.runInContext(R('src/renderer/ticker/ticker.js'), dom.getInternalVMContext());
+
+  ok('onStyle-listener geregistreerd', typeof styleCb === 'function');
+  ok('onItems-listener geregistreerd', typeof itemsCb === 'function');
+
+  // vul items + pas custom stijl toe (zoals de gebruiker: rood op lichtgrijs, Arial 32)
+  itemsCb([{ id: 'a:1', text: 'Kop een', label: 'NOS', color: '#ff7a1a', ts: Date.now() }]);
+  styleCb({
+    speedPxPerSec: 150, barHeight: 40, fontFamily: 'Arial', fontSize: 32, fontWeight: '700',
+    textColor: '#f20707', bgColor: '#ededed', bgOpacity: 0.54, itemGap: 105,
+    separator: '  |  ', direction: 'rtl', pauseOnHover: true, showSourceLabel: true,
+  });
+
+  const rootStyle = window.document.documentElement.style;
+  ok('--text-color = #f20707', rootStyle.getPropertyValue('--text-color').trim() === '#f20707',
+    'kreeg: ' + rootStyle.getPropertyValue('--text-color'));
+  ok('--bg = rgba(237,237,237,0.54)', rootStyle.getPropertyValue('--bg').replace(/\s/g, '') === 'rgba(237,237,237,0.54)',
+    'kreeg: ' + rootStyle.getPropertyValue('--bg'));
+  ok('--font-family bevat Arial', /Arial/.test(rootStyle.getPropertyValue('--font-family')));
+  ok('--font-size = 32px', rootStyle.getPropertyValue('--font-size').trim() === '32px');
+  ok('--font-weight = 700', rootStyle.getPropertyValue('--font-weight').trim() === '700');
+  ok('--bar-height = 40px', rootStyle.getPropertyValue('--bar-height').trim() === '40px');
+  ok('--item-gap = 105px', rootStyle.getPropertyValue('--item-gap').trim() === '105px');
+
+  // tweede, losse wijziging (alleen kleur) moet ook meteen doorkomen
+  styleCb({
+    speedPxPerSec: 150, barHeight: 40, fontFamily: 'Arial', fontSize: 32, fontWeight: '700',
+    textColor: '#00aa00', bgColor: '#000000', bgOpacity: 1, itemGap: 105,
+    separator: '  |  ', direction: 'rtl', pauseOnHover: true, showSourceLabel: true,
+  });
+  ok('losse kleurwijziging -> --text-color = #00aa00', rootStyle.getPropertyValue('--text-color').trim() === '#00aa00');
+  ok('losse kleurwijziging -> --bg = rgba(0,0,0,1)', rootStyle.getPropertyValue('--bg').replace(/\s/g, '') === 'rgba(0,0,0,1)');
+
+  // item met tekst gerenderd?
+  const items = window.document.querySelectorAll('#track .item');
+  ok('minstens 1 .item in de track', items.length >= 1, 'aantal: ' + items.length);
+  ok('itemtekst aanwezig', /Kop een/.test(window.document.getElementById('track').textContent));
+}
+
+// ---------------------------------------------------------------------------
+async function settingsTests() {
+  console.log('\nsettings.js — weergave-wijziging stuurt patch naar main');
+  const html = R('src/renderer/settings/index.html');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'file:///s/' });
+  const { window } = dom;
+  window.requestAnimationFrame = () => 0;
+
+  const calls = [];
+  // "server"-config die main zou bijhouden; setConfig merget de patch erin en
+  // vuurt onConfigChanged -> simuleert de echte round-trip (incl. state-swap-risico).
+  const server = {
+    enabled: true, display: 'primary', hotkey: 'Control+Alt+T', autostart: false,
+    appbar: { reserveSpace: true }, mergeMode: 'round-robin', itemTtlMinutes: 120,
+    appearance: {
+      speedPxPerSec: 90, barHeight: 34, fontFamily: 'Segoe UI', fontSize: 18, fontWeight: 600,
+      textColor: '#e8e8e8', bgColor: '#101014', bgOpacity: 0.92, itemGap: 60,
+      separator: '  •  ', direction: 'rtl', pauseOnHover: true, showSourceLabel: true,
+      windowTransparent: false,
+    },
+    sources: [],
+  };
+  const dm = (t, s) => { for (const k of Object.keys(s)) t[k] = (s[k] && typeof s[k] === 'object' && !Array.isArray(s[k]) && t[k]) ? dm(t[k], s[k]) : s[k]; return t; };
+  let cfgChangedCb = () => {};
+  window.api = {
+    getConfig: async () => ({ config: JSON.parse(JSON.stringify(server)), schemas: {}, status: {} }),
+    listFonts: async () => ['Arial', 'Segoe UI', 'Consolas'],
+    listDisplays: async () => [{ id: '1', label: 'Scherm 1', primary: true }],
+    setConfig: async (scope, patch) => {
+      calls.push({ scope, patch });
+      dm(server, patch);
+      cfgChangedCb(JSON.parse(JSON.stringify(server))); // main -> renderer
+      return JSON.parse(JSON.stringify(server));
+    },
+    setSecret: async () => true, hasSecret: async () => false,
+    exportConfig: async () => true, importConfig: async () => JSON.parse(JSON.stringify(server)),
+    toggleTicker: async () => true, getTickerState: async () => true,
+    refreshSources: async () => {}, testSource: async () => ({ ok: true, items: [] }),
+    openPicker: async () => ({ selectors: [], cancelled: true }), openExternal: async () => {},
+    onConfigChanged: (cb) => { cfgChangedCb = cb; }, onStatus: () => {},
+  };
+
+  vm.runInContext(R('src/renderer/settings/settings.js'), dom.getInternalVMContext());
+  await new Promise((r) => setTimeout(r, 60)); // init() klaar laten lopen
+
+  const textColorInput = window.document.getElementById('ap-textColor');
+  ok('tekstkleur-input bestaat', !!textColorInput);
+  textColorInput.value = '#123456';
+  textColorInput.dispatchEvent(new window.Event('input'));
+
+  const fontInput = window.document.getElementById('ap-fontFamily');
+  ok('lettertype-select bestaat', !!fontInput);
+  fontInput.value = 'Consolas';
+  fontInput.dispatchEvent(new window.Event('change'));
+
+  await new Promise((r) => setTimeout(r, 250)); // debounce-flush afwachten
+
+  const appCalls = calls.filter((c) => c.scope === 'appearance');
+  ok('minstens 1 appearance-patch verstuurd', appCalls.length >= 1, 'calls: ' + JSON.stringify(calls));
+  const merged = Object.assign({}, ...appCalls.map((c) => c.patch.appearance));
+  ok('patch bevat textColor #123456', merged.textColor === '#123456', JSON.stringify(merged));
+  ok('patch bevat fontFamily Consolas (niet verloren gegaan)', merged.fontFamily === 'Consolas', JSON.stringify(merged));
+  ok('server heeft beide wijzigingen', server.appearance.textColor === '#123456' && server.appearance.fontFamily === 'Consolas',
+    JSON.stringify(server.appearance));
+
+  // NA een onConfigChanged-round-trip: nóg een wijziging moet nog steeds werken
+  calls.length = 0;
+  const bgInput = window.document.getElementById('ap-bgColor');
+  bgInput.value = '#abcdef';
+  bgInput.dispatchEvent(new window.Event('input'));
+  await new Promise((r) => setTimeout(r, 250));
+  const later = calls.filter((c) => c.scope === 'appearance');
+  ok('derde wijziging (na state-sync) komt ook door', later.length >= 1 && later.some((c) => c.patch.appearance.bgColor === '#abcdef'),
+    JSON.stringify(later));
+  ok('server behield eerdere waarden', server.appearance.textColor === '#123456' && server.appearance.fontFamily === 'Consolas' && server.appearance.bgColor === '#abcdef',
+    JSON.stringify(server.appearance));
+
+  ok('doorzichtig-venster toggle bestaat', !!window.document.getElementById('ap-windowTransparent'));
+}
+
+(async () => {
+  await tickerTests();
+  await settingsTests();
+  console.log(`\n${passed} ok, ${failed} fout`);
+  process.exit(failed ? 1 : 0);
+})();
