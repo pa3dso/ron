@@ -6,6 +6,7 @@
   --text-color: #e8e8e8;
   --bg: rgba(16, 16, 20, 0.92);
   --item-gap: 60px;
+  --fragment-gap: 0px;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -26,19 +27,18 @@ html, body {
   background: var(--bg);
   display: flex;
   align-items: stretch;
+  gap: var(--fragment-gap); /* ruimte tussen fragmenten -> toont #bar-achtergrond */
   -webkit-app-region: no-drag;
 }
 
-/* Fragmenten (1, 2 of 3) verdelen de breedte gelijk. */
+/* Fragmenten (1, 2 of 3) verdelen de resterende breedte gelijk. */
 .segment {
   flex: 1 1 0;
   min-width: 0;
   position: relative;
   height: 100%;
   overflow: hidden;
-}
-.segment + .segment {
-  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--f-bg, var(--bg)); /* eigen achtergrond of dezelfde als de balk */
 }
 
 .seg-viewport {
@@ -64,11 +64,11 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding-right: var(--item-gap);
-  font-family: var(--font-family);
-  font-size: var(--font-size);
-  font-weight: var(--font-weight);
-  color: var(--text-color);
+  padding-right: var(--f-item-gap, var(--item-gap));
+  font-family: var(--f-font-family, var(--font-family));
+  font-size: var(--f-font-size, var(--font-size));
+  font-weight: var(--f-font-weight, var(--font-weight));
+  color: var(--f-text-color, var(--text-color));
   line-height: 1;
 }
 
@@ -90,11 +90,3 @@ html, body {
 }
 
 .item .sep { opacity: 0.4; }
-
-.empty {
-  padding-left: 16px;
-  font-family: var(--font-family);
-  font-size: var(--font-size);
-  color: var(--text-color);
-  opacity: 0.5;
-}

@@ -6,15 +6,8 @@ const root = document.documentElement;
 let style = {};
 let allItems = [];
 let enabled = true;
-let pxPerSec = 90;
-let direction = 'rtl';
-let pauseOnHover = true;
-let showLabel = true;
-let separator = '  •  ';
 let segCount = 1;
-
-let segments = []; // [{ root, viewport, track, items, unitWidth, pos }]
-let paused = false;
+let segments = []; // [{ root, viewport, track, items, unitWidth, pos, speed, direction, separator, showLabel, pauseOnHover, paused }]
 let lastT = 0;
 let itemsKey = '';
 
@@ -28,34 +21,69 @@ function hexToRgba(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }
 
-function structuralKey(s) {
-  return [s.fontFamily, s.fontSize, s.fontWeight, s.itemGap, s.separator, s.direction,
-    s.showSourceLabel, s.barHeight, s.segments].join('|');
+const has = (v) => v !== undefined && v !== null && v !== '';
+
+// Effectieve stijl voor fragment i: globale stijl + niet-lege overrides van fragments[i].
+function effFor(i) {
+  const ov = (style.fragments && style.fragments[i]) || {};
+  const out = { ...style };
+  for (const k of Object.keys(ov)) if (has(ov[k])) out[k] = ov[k];
+  return out;
 }
 
+function structuralKey() {
+  const g = style;
+  const frags = (g.fragments || []).slice(0, 3).map((f) => f || {});
+  return JSON.stringify([
+    segCount, g.fragmentGap, g.barHeight, g.fontFamily, g.fontSize, g.fontWeight,
+    g.itemGap, g.separator, g.direction, g.showSourceLabel, frags,
+  ]);
+}
+
+let prevStructural = '';
+
 function applyStyle(s) {
-  const prevKey = structuralKey(style);
   style = s || {};
-  pxPerSec = Math.max(10, Number(style.speedPxPerSec) || 90);
-  direction = style.direction === 'ltr' ? 'ltr' : 'rtl';
-  pauseOnHover = style.pauseOnHover !== false;
-  showLabel = style.showSourceLabel !== false;
-  separator = style.separator == null ? '  •  ' : String(style.separator);
   segCount = Math.min(3, Math.max(1, Number(style.segments) || 1));
 
+  // Globale fallback-variabelen op :root
   root.style.setProperty('--bar-height', (Number(style.barHeight) || 34) + 'px');
-  root.style.setProperty(
-    '--font-family',
-    style.fontFamily ? `"${style.fontFamily}", system-ui, sans-serif` : '"Segoe UI", system-ui, sans-serif'
-  );
+  root.style.setProperty('--font-family',
+    style.fontFamily ? `"${style.fontFamily}", system-ui, sans-serif` : '"Segoe UI", system-ui, sans-serif');
   root.style.setProperty('--font-size', (Number(style.fontSize) || 18) + 'px');
   root.style.setProperty('--font-weight', String(Number(style.fontWeight) || 600));
   root.style.setProperty('--text-color', style.textColor || '#e8e8e8');
   root.style.setProperty('--item-gap', (Number(style.itemGap) || 60) + 'px');
   root.style.setProperty('--bg', hexToRgba(style.bgColor || '#101014', style.bgOpacity));
+  root.style.setProperty('--fragment-gap', (segCount > 1 ? Math.max(0, Number(style.fragmentGap) || 0) : 0) + 'px');
 
   ensureSegments(segCount);
-  if (structuralKey(style) !== prevKey || segments.some((s) => s.unitWidth === 0 && s.items.length)) {
+
+  // Per-fragment: JS-state uit de effectieve stijl; scoped CSS-vars ALLEEN als het
+  // fragment die sleutel echt overschrijft (anders leeg -> CSS valt terug op globaal).
+  segments.forEach((sg, i) => {
+    const e = effFor(i);
+    sg.speed = Math.max(10, Number(e.speedPxPerSec) || 90);
+    sg.direction = e.direction === 'ltr' ? 'ltr' : 'rtl';
+    sg.separator = e.separator == null ? '  •  ' : String(e.separator);
+    sg.showLabel = e.showSourceLabel !== false;
+    sg.pauseOnHover = e.pauseOnHover !== false;
+
+    const ov = (style.fragments && style.fragments[i]) || {};
+    const st = sg.root.style;
+    st.setProperty('--f-font-family', has(ov.fontFamily) ? `"${ov.fontFamily}", system-ui, sans-serif` : '');
+    st.setProperty('--f-font-size', has(ov.fontSize) ? Number(ov.fontSize) + 'px' : '');
+    st.setProperty('--f-font-weight', has(ov.fontWeight) ? String(Number(ov.fontWeight)) : '');
+    st.setProperty('--f-text-color', has(ov.textColor) ? ov.textColor : '');
+    st.setProperty('--f-item-gap', has(ov.itemGap) ? Number(ov.itemGap) + 'px' : '');
+    st.setProperty('--f-bg', (has(ov.bgColor) || has(ov.bgOpacity))
+      ? hexToRgba(ov.bgColor || style.bgColor || '#101014', has(ov.bgOpacity) ? ov.bgOpacity : style.bgOpacity)
+      : '');
+  });
+
+  const sk = structuralKey();
+  if (sk !== prevStructural || segments.some((sg) => sg.unitWidth === 0 && sg.items.length)) {
+    prevStructural = sk;
     distribute(allItems);
     segments.forEach(buildSegment);
   }
@@ -75,7 +103,11 @@ function ensureSegments(n) {
     viewport.appendChild(track);
     segRoot.appendChild(viewport);
     bar.appendChild(segRoot);
-    segments.push({ root: segRoot, viewport, track, items: [], unitWidth: 0, pos: 0 });
+    const sg = { root: segRoot, viewport, track, items: [], unitWidth: 0, pos: 0,
+      speed: 90, direction: 'rtl', separator: '  •  ', showLabel: true, pauseOnHover: true, paused: false };
+    segRoot.addEventListener('mouseenter', () => { if (sg.pauseOnHover) sg.paused = true; });
+    segRoot.addEventListener('mouseleave', () => { sg.paused = false; });
+    segments.push(sg);
   }
 }
 
@@ -89,7 +121,7 @@ function distribute(items) {
   }
 }
 
-function makeItemEl(it) {
+function makeItemEl(it, sep, showLabel) {
   const el = document.createElement('span');
   el.className = 'item';
 
@@ -116,10 +148,10 @@ function makeItemEl(it) {
   txt.textContent = it.text;
   el.appendChild(txt);
 
-  const sep = document.createElement('span');
-  sep.className = 'sep';
-  sep.textContent = separator;
-  el.appendChild(sep);
+  const s = document.createElement('span');
+  s.className = 'sep';
+  s.textContent = sep;
+  el.appendChild(s);
   return el;
 }
 
@@ -127,23 +159,22 @@ function buildSegment(s) {
   s.track.innerHTML = '';
 
   if (!s.items.length) {
-    // Leeg fragment -> gewoon niets tonen.
     s.unitWidth = 0;
     s.pos = 0;
     s.track.style.transform = 'translateX(0)';
     return;
   }
 
-  for (const it of s.items) s.track.appendChild(makeItemEl(it));
+  for (const it of s.items) s.track.appendChild(makeItemEl(it, s.separator, s.showLabel));
   s.unitWidth = s.track.scrollWidth;
 
   const need = s.viewport.clientWidth * 2 + 400;
   let guard = 0;
   while (s.track.scrollWidth < need + s.unitWidth && guard++ < 60) {
-    for (const it of s.items) s.track.appendChild(makeItemEl(it));
+    for (const it of s.items) s.track.appendChild(makeItemEl(it, s.separator, s.showLabel));
   }
 
-  s.pos = direction === 'ltr' ? -s.unitWidth : 0;
+  s.pos = s.direction === 'ltr' ? -s.unitWidth : 0;
   s.track.style.transform = `translateX(${s.pos}px)`;
 }
 
@@ -151,16 +182,16 @@ function frame(t) {
   requestAnimationFrame(frame);
   const dt = lastT ? Math.min(100, t - lastT) : 16;
   lastT = t;
-  if (!enabled || paused) return;
+  if (!enabled) return;
 
-  const stepBase = (pxPerSec * dt) / 1000;
   for (const s of segments) {
-    if (s.unitWidth === 0) continue;
-    if (direction === 'ltr') {
-      s.pos += stepBase;
+    if (s.unitWidth === 0 || s.paused) continue;
+    const step = (s.speed * dt) / 1000;
+    if (s.direction === 'ltr') {
+      s.pos += step;
       if (s.pos >= 0) s.pos -= s.unitWidth;
     } else {
-      s.pos -= stepBase;
+      s.pos -= step;
       if (s.pos <= -s.unitWidth) s.pos += s.unitWidth;
     }
     s.track.style.transform = `translateX(${s.pos}px)`;
@@ -173,9 +204,6 @@ window.addEventListener('resize', () => {
   clearTimeout(resizeT);
   resizeT = setTimeout(() => segments.forEach(buildSegment), 150);
 });
-
-bar.addEventListener('mouseenter', () => { if (pauseOnHover) paused = true; });
-bar.addEventListener('mouseleave', () => { paused = false; });
 
 if (window.ticker) {
   window.ticker.onStyle(applyStyle);
@@ -195,5 +223,4 @@ if (window.ticker) {
   window.ticker.onEnabled((on) => { enabled = !!on; });
 }
 
-// Startsituatie: 1 leeg fragment tot de eerste stijl/items binnenkomen.
 ensureSegments(1);

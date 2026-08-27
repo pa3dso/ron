@@ -12,7 +12,10 @@ schermbreedte, resolutie en DPI aan en kan met één handeling aan/uit.
 - **Instellingen → Weergave**: snelheid (px/s), balkhoogte, lettertype, tekstgrootte,
   gewicht, tekstkleur, achtergrondkleur + dekking, tussenruimte, scheidingsteken,
   looprichting, pauze-bij-hover, en **1/2/3 fragmenten** (de balk in stukken; een
-  fragment zonder bron blijft leeg). Alles live, zonder herstart.
+  fragment zonder bron blijft leeg). Bij 2/3 fragmenten: instelbare **ruimte
+  tussen de fragmenten** (toont alleen de achtergrond) en **per fragment**
+  afwijkende snelheid, richting, lettertype/grootte/gewicht, tekst- en
+  achtergrondkleur, tussenruimte, scheidingsteken en tag-weergave. Alles live.
 - **Per bron (tag)**: eigen kleur, lettertype en grootte voor het label, een
   optioneel **logo** (wordt bij het kiezen genormaliseerd naar 64 px hoog; geen
   logo → niets getoond), en in welk fragment de bron loopt.

@@ -126,8 +126,13 @@ const APPEARANCE_CONTROLS = [
   { key: 'pauseOnHover', label: 'Pauze bij muis-over', type: 'bool' },
   { key: 'showSourceLabel', label: 'Bronlabel (tag) tonen', type: 'bool' },
   { key: 'segments', label: 'Aantal fragmenten', type: 'select', options: [[1, '1'], [2, '2'], [3, '3']] },
+  { key: 'fragmentGap', label: 'Ruimte tussen fragmenten (px)', type: 'range', min: 0, max: 200, step: 4 },
   { key: 'windowTransparent', label: 'Doorzichtig venster', type: 'bool' },
 ];
+
+// Welke instellingen per fragment overschrijfbaar zijn (verwijzen naar bovenstaande defs).
+const FRAGMENT_KEYS = ['speedPxPerSec', 'direction', 'fontFamily', 'fontSize', 'fontWeight',
+  'textColor', 'bgColor', 'bgOpacity', 'itemGap', 'separator', 'showSourceLabel'];
 
 // Accumuleer deel-patches: bij snel achter elkaar wijzigen (kleur, dan font, dan grootte)
 // mag geen enkele wijziging verloren gaan. Een gewone debounce hield alleen de laatste call.
@@ -143,60 +148,125 @@ function pushAppearance(partial) {
   }, 150);
 }
 
+// Bouwt één invoerbesturing voor waarde-key `c`. get()/set(v) lezen/schrijven de waarde;
+// onCommit() wordt na elke wijziging aangeroepen. Retourneert het input-element.
+function buildControl(c, id, get, set, onCommit) {
+  let input;
+  let valSpan;
+  const commit = (val) => { set(val); onCommit(val); if (valSpan) valSpan.textContent = String(val); };
+
+  if (c.type === 'range') {
+    input = el('input', { type: 'range', id, min: c.min, max: c.max, step: c.step });
+    input.value = get() ?? c.min;
+    valSpan = el('span', { class: 'hint', text: String(get() ?? '') });
+    input.addEventListener('input', () => commit(c.step < 1 ? parseFloat(input.value) : parseInt(input.value, 10)));
+  } else if (c.type === 'color') {
+    input = el('input', { type: 'color', id });
+    input.value = get() || '#000000';
+    input.addEventListener('input', () => commit(input.value));
+  } else if (c.type === 'bool') {
+    input = el('input', { type: 'checkbox', id });
+    input.checked = !!get();
+    input.addEventListener('change', () => commit(input.checked));
+  } else if (c.type === 'select') {
+    input = el('select', { id });
+    for (const o of c.options) {
+      const [v, lbl] = Array.isArray(o) ? o : [o, o];
+      input.append(el('option', { value: v }, String(lbl)));
+    }
+    input.value = get();
+    input.addEventListener('change', () => commit(input.value));
+  } else if (c.type === 'font') {
+    input = el('select', { id });
+    const cur = get() || 'Segoe UI';
+    const list = fonts.length ? [...fonts] : [cur];
+    if (cur && !list.includes(cur)) list.unshift(cur);
+    for (const f of list) input.append(el('option', { value: f }, f));
+    input.value = cur;
+    input.addEventListener('change', () => commit(input.value));
+  } else {
+    input = el('input', { type: 'text', id });
+    input.value = get() ?? '';
+    input.addEventListener('input', () => commit(input.value));
+  }
+  return valSpan ? el('div', {}, input, ' ', valSpan) : input;
+}
+
 function renderAppearance() {
   const grid = document.getElementById('appearance-grid');
   grid.innerHTML = '';
   const ap = state.config.appearance;
+  ap.fragments = Array.isArray(ap.fragments) ? ap.fragments : [];
+  while (ap.fragments.length < 3) ap.fragments.push({});
 
   for (const c of APPEARANCE_CONTROLS) {
-    const id = 'ap-' + c.key;
-    let input;
-    const commit = (val) => {
-      ap[c.key] = val;
-      pushAppearance({ [c.key]: val });
-      updatePreview();
-      if (c.type === 'range') valSpan.textContent = String(val);
-    };
-
-    let valSpan;
-    if (c.type === 'range') {
-      input = el('input', { type: 'range', id, min: c.min, max: c.max, step: c.step });
-      input.value = ap[c.key];
-      valSpan = el('span', { class: 'hint', text: String(ap[c.key]) });
-      input.addEventListener('input', () => commit(c.step < 1 ? parseFloat(input.value) : parseInt(input.value, 10)));
-    } else if (c.type === 'color') {
-      input = el('input', { type: 'color', id });
-      input.value = ap[c.key] || '#000000';
-      input.addEventListener('input', () => commit(input.value));
-    } else if (c.type === 'bool') {
-      input = el('input', { type: 'checkbox', id });
-      input.checked = !!ap[c.key];
-      input.addEventListener('change', () => commit(input.checked));
-    } else if (c.type === 'select') {
-      input = el('select', { id });
-      for (const o of c.options) {
-        const [v, lbl] = Array.isArray(o) ? o : [o, o];
-        input.append(el('option', { value: v }, String(lbl)));
-      }
-      input.value = ap[c.key];
-      input.addEventListener('change', () => commit(input.value));
-    } else if (c.type === 'font') {
-      input = el('select', { id });
-      const list = fonts.length ? fonts : [ap.fontFamily || 'Segoe UI'];
-      if (ap.fontFamily && !list.includes(ap.fontFamily)) list.unshift(ap.fontFamily);
-      for (const f of list) input.append(el('option', { value: f }, f));
-      input.value = ap.fontFamily || 'Segoe UI';
-      input.addEventListener('change', () => commit(input.value));
-    } else {
-      input = el('input', { type: 'text', id });
-      input.value = ap[c.key] ?? '';
-      input.addEventListener('input', () => commit(input.value));
-    }
-
-    grid.append(el('label', { for: id }, c.label), valSpan ? el('div', {}, input, ' ', valSpan) : input);
+    const node = buildControl(c, 'ap-' + c.key,
+      () => ap[c.key],
+      (v) => { ap[c.key] = v; },
+      (v) => {
+        pushAppearance({ [c.key]: v });
+        updatePreview();
+        if (c.key === 'segments') renderFragmentOverrides();
+      });
+    grid.append(el('label', { for: 'ap-' + c.key }, c.label), node);
   }
+
+  renderFragmentOverrides();
   updatePreview();
 }
+
+function renderFragmentOverrides() {
+  const host = document.getElementById('fragment-overrides');
+  if (!host) return;
+  host.innerHTML = '';
+  const ap = state.config.appearance;
+  const n = Math.min(3, Math.max(1, Number(ap.segments) || 1));
+  if (n < 2) return;
+
+  host.append(el('p', { class: 'hint' },
+    'Per fragment kun je hieronder afwijken van de algemene instellingen. Zet "afwijkend" aan om een waarde te overschrijven.'));
+
+  for (let i = 0; i < n; i++) {
+    const frag = ap.fragments[i] || (ap.fragments[i] = {});
+    const block = el('div', { class: 'source' });
+    const grid = el('div', { class: 'field-grid' });
+    block.append(el('div', { class: 'head' }, el('span', { class: 'name' }, `Fragment ${i + 1}`)),
+      el('div', { class: 'body' }, grid));
+
+    for (const key of FRAGMENT_KEYS) {
+      const c = APPEARANCE_CONTROLS.find((x) => x.key === key);
+      const id = `frag-${i}-${key}`;
+      const isSet = () => hasVal(frag[key]);
+
+      const chk = el('input', { type: 'checkbox', title: 'afwijkend van algemeen' });
+      chk.checked = isSet();
+
+      const ctlWrap = el('span', {});
+      const rebuildCtl = () => {
+        ctlWrap.innerHTML = '';
+        const node = buildControl(c, id,
+          () => (hasVal(frag[key]) ? frag[key] : ap[key]),
+          (v) => { frag[key] = v; },
+          () => pushAppearance({ fragments: ap.fragments }));
+        const inputEl = node.querySelector ? (node.querySelector('input,select') || node) : node;
+        if (inputEl && 'disabled' in inputEl) inputEl.disabled = !chk.checked;
+        ctlWrap.append(node);
+      };
+      chk.addEventListener('change', () => {
+        if (chk.checked) frag[key] = hasVal(frag[key]) ? frag[key] : ap[key];
+        else delete frag[key];
+        rebuildCtl();
+        pushAppearance({ fragments: ap.fragments });
+      });
+      rebuildCtl();
+
+      grid.append(el('label', { for: id }, el('span', {}, chk, ' ' + c.label)), ctlWrap);
+    }
+    host.append(block);
+  }
+}
+
+function hasVal(v) { return v !== undefined && v !== null && v !== ''; }
 
 function updatePreview() {
   const ap = state.config.appearance;

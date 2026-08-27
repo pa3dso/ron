@@ -151,6 +151,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok('segments=3 doorgestuurd naar ticker', stg && Number(stg[1].segments) === 3, JSON.stringify(stg && stg[1].segments));
   const diskSeg = JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
   ok('segments gepersisteerd', Number(diskSeg.appearance.segments) === 3);
+
+  await H['config:set']({}, { scope: 'appearance', patch: { appearance: {
+    fragmentGap: 80, fragments: [{}, { speedPxPerSec: 40, textColor: '#00ff00' }, {}],
+  } } });
+  const st2 = styleEvents().at(-1);
+  ok('fragmentGap + fragments doorgestuurd naar ticker', st2 && st2[1].fragmentGap === 80 && st2[1].fragments[1].textColor === '#00ff00',
+    JSON.stringify(st2 && { fg: st2[1].fragmentGap, f1: st2[1].fragments && st2[1].fragments[1] }));
+  const diskFr = JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
+  ok('fragment-overrides gepersisteerd', diskFr.appearance.fragments[1].speedPxPerSec === 40 && diskFr.appearance.fragmentGap === 80);
   const logoRes = await H['logo:pick'](); // mock-dialog geannuleerd -> null, geen crash
   ok('logo:pick zonder keuze -> null', logoRes === null);
 

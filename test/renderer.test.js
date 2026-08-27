@@ -139,8 +139,30 @@ async function tickerTests() {
   ok('leeg fragment toont niets', seg3[1].textContent.trim() === '' && seg3[2].textContent.trim() === '',
     JSON.stringify([seg3[1].textContent, seg3[2].textContent]));
 
-  // terug naar 1 fragment = ongewijzigd gedrag
-  styleCb({ ...style2(), segments: 1 });
+  // --- ruimte tussen fragmenten + per-fragment overrides --------------------
+  console.log('\nticker.js — fragmentruimte + per-fragment instellingen');
+  styleCb({
+    ...style2(), segments: 2, fragmentGap: 80,
+    fragments: [
+      {}, // fragment 1 erft alles
+      { speedPxPerSec: 40, textColor: '#00ff00', bgColor: '#123456', fontSize: 30 }, // fragment 2 wijkt af
+    ],
+  });
+  itemsCb([
+    { id: 'h1:1', text: 'Een', label: 'A', color: '#fff', ts: Date.now(), segment: 1 },
+    { id: 'h2:1', text: 'Twee', label: 'B', color: '#fff', ts: Date.now(), segment: 2 },
+  ]);
+  ok('--fragment-gap = 80px', window.document.documentElement.style.getPropertyValue('--fragment-gap').trim() === '80px');
+  const segs = window.document.querySelectorAll('#bar .segment');
+  ok('fragment 1 heeft GEEN eigen tekstkleur (erft)', segs[0].style.getPropertyValue('--f-text-color').trim() === '');
+  ok('fragment 2 heeft eigen tekstkleur #00ff00', segs[1].style.getPropertyValue('--f-text-color').trim() === '#00ff00');
+  ok('fragment 2 heeft eigen tekstgrootte 30px', segs[1].style.getPropertyValue('--f-font-size').trim() === '30px');
+  ok('fragment 2 heeft eigen achtergrond', /rgba\(18,\s*52,\s*86/.test(segs[1].style.getPropertyValue('--f-bg')),
+    segs[1].style.getPropertyValue('--f-bg'));
+
+  // 1 fragment -> gap wordt 0 en geen per-fragment vars
+  styleCb({ ...style2(), segments: 1, fragmentGap: 80, fragments: [{ textColor: '#f00' }] });
+  ok('bij 1 fragment is --fragment-gap 0px', window.document.documentElement.style.getPropertyValue('--fragment-gap').trim() === '0px');
   ok('terug naar 1 fragment', window.document.querySelectorAll('#bar .segment').length === 1);
 
   function style2() {
@@ -263,6 +285,31 @@ async function settingsTests() {
 
   // cosmetica-velden aanwezig
   ok('aantal-fragmenten in Weergave', !!window.document.getElementById('ap-segments'));
+  ok('fragmentruimte-veld in Weergave', !!window.document.getElementById('ap-fragmentGap'));
+
+  // per-fragment blok verschijnt bij >=2 fragmenten
+  const segSel = window.document.getElementById('ap-segments');
+  segSel.value = '2';
+  segSel.dispatchEvent(new window.Event('change'));
+  await new Promise((r) => setTimeout(r, 30));
+  ok('per-fragment blok verschijnt bij 2 fragmenten', !!window.document.getElementById('frag-1-textColor'));
+  // "afwijkend" aanzetten voor fragment 2 tekstkleur -> schrijft naar fragments[1]
+  calls.length = 0;
+  const fragChk = window.document.querySelector('label[for="frag-1-textColor"] input[type="checkbox"]');
+  ok('afwijkend-checkbox aanwezig', !!fragChk);
+  fragChk.checked = true;
+  fragChk.dispatchEvent(new window.Event('change'));
+  await new Promise((r) => setTimeout(r, 250));
+  const fragCall = calls.find((c) => c.scope === 'appearance' && c.patch.appearance && c.patch.appearance.fragments);
+  ok('fragment-override verstuurd', !!fragCall, JSON.stringify(calls));
+  ok('fragments[1] heeft nu een textColor', server.appearance.fragments && hasV(server.appearance.fragments[1] && server.appearance.fragments[1].textColor),
+    JSON.stringify(server.appearance.fragments));
+  segSel.value = '1';
+  segSel.dispatchEvent(new window.Event('change'));
+  await new Promise((r) => setTimeout(r, 30));
+  ok('per-fragment blok verdwijnt bij 1 fragment', !window.document.getElementById('frag-1-textColor'));
+
+  function hasV(v) { return v !== undefined && v !== null && v !== ''; }
   ok('tag-lettertype-veld op bron-kaart', !!window.document.getElementById('f-src1-labelFont'));
   ok('tag-grootte-veld op bron-kaart', !!window.document.getElementById('f-src1-labelSize'));
   ok('fragment-keuze op bron-kaart', !!window.document.getElementById('f-src1-segment'));

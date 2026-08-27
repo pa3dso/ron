@@ -34,6 +34,12 @@ const DEFAULTS = {
     pauseOnHover: true,
     showSourceLabel: true,
     segments: 1, // 1, 2 of 3 fragmenten
+    fragmentGap: 76, // px ruimte tussen fragmenten (~2 cm); toont alleen de achtergrond
+    // Per-fragment overrides; lege/afwezige sleutels erven de globale waarde hierboven.
+    // fragments[0] = fragment 1, enz. Overschrijfbaar: speedPxPerSec, direction,
+    // fontFamily, fontSize, fontWeight, textColor, bgColor, bgOpacity, itemGap,
+    // separator, showSourceLabel, pauseOnHover.
+    fragments: [{}, {}, {}],
     windowTransparent: false, // doorzichtig venster kan op sommige Windows/GPU's slecht hertekenen
   },
   sources: [
