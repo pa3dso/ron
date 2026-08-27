@@ -32,9 +32,12 @@ function probe(host, port, ms = 4000) {
  */
 async function fetchItems(source, ctx) {
   const cfg = source.cfg || {};
-  if (!cfg.host || !cfg.user) return [];
-  const password = ctx.getSecret('password');
-  if (!password) throw new Error('geen wachtwoord ingesteld voor deze e-mailbron');
+  const user = String(cfg.user || '').trim(); // gebruikersnaam heeft nooit spaties
+  if (!cfg.host || !user) return [];
+  const rawPass = ctx.getSecret('password');
+  if (!rawPass) throw new Error('geen wachtwoord ingesteld voor deze e-mailbron');
+  // Optioneel spaties/nieuwe regels om het wachtwoord strippen (classic copy/paste-fout).
+  const password = cfg.trimPassword ? rawPass.trim() : rawPass;
 
   const port = Number(cfg.port) || 993;
   // 993 = impliciete TLS; 143 = STARTTLS (of plain als allowInsecure). Expliciete cfg.tls wint.
@@ -51,13 +54,18 @@ async function fetchItems(source, ctx) {
     // Alleen STARTTLS afdwingen als de gebruiker onversleuteld NIET expliciet toestaat.
     requireTLS: !secure && !cfg.allowInsecure,
     tls: tlsOpts,
-    auth: { user: cfg.user, pass: password },
+    auth: { user, pass: password },
     logger: false,
     socketTimeout: 20000,
     greetingTimeout: 12000,
   });
 
-  console.log(`[email ${source.id}] verbinden met ${cfg.host}:${port} (secure=${secure}, requireTLS=${!secure && !cfg.allowInsecure}, allowInsecure=${!!cfg.allowInsecure})`);
+  const wsAround = rawPass !== rawPass.trim();
+  console.log(
+    `[email ${source.id}] verbinden met ${cfg.host}:${port} ` +
+    `(secure=${secure}, allowInsecure=${!!cfg.allowInsecure}) ` +
+    `user="${user}" wachtwoord: ${password.length} tekens${wsAround ? ' — LET OP: spaties/regeleinde eromheen!' : ''}`
+  );
 
   // Late socketfouten van imapflow nooit ongevangen laten (zou de app doen crashen).
   client.on('error', () => {});
@@ -68,7 +76,12 @@ async function fetchItems(source, ctx) {
   } catch (e) {
     try { client.close(); } catch {}
     if (e.authenticationFailed) {
-      throw new Error('inloggen geweigerd — controleer gebruiker en wachtwoord');
+      throw new Error(
+        `inloggen geweigerd (user="${user}", wachtwoord ${password.length} tekens). ` +
+        'Werkt Thunderbird wél? Probeer dan: gebruiker als volledig e-mailadres, ' +
+        'of zet "Spaties om wachtwoord negeren" aan, of voer het wachtwoord opnieuw in ' +
+        '(veld verlaten zodat het opslaat).'
+      );
     }
     // Diagnose: kale TCP-check om "netwerk" van "verkeerde TLS-modus" te scheiden.
     const p = await probe(cfg.host, port);

@@ -333,12 +333,20 @@ function renderSourceCard(src) {
         writeVal(input.value.split(',').map((s) => s.trim()).filter(Boolean)));
     } else if (f.type === 'secret') {
       const has = (src._secrets || {})[f.secretName];
-      input = el('input', { type: 'password', id, placeholder: has ? '•••••• (ingesteld — leeg laten om te behouden)' : 'niet ingesteld' });
-      input.addEventListener('change', async () => {
+      input = el('input', { type: 'password', id, autocomplete: 'off', placeholder: has ? '•••••• (ingesteld — leeg laten om te behouden)' : 'niet ingesteld' });
+      const saveSecret = debounce(async () => {
         if (input.value === '') return;
         await window.api.setSecret(`${src.id}.${f.secretName}`, input.value);
-        input.value = '';
-        input.placeholder = '•••••• (ingesteld)';
+        input.dataset.saved = '1';
+        input.placeholder = '•••••• (opgeslagen, ' + input.value.length + ' tekens)';
+      }, 500);
+      // Op 'input' opslaan (debounced) zodat een getypte waarde niet verloren gaat
+      // als de kaart opnieuw rendert; en op 'change' meteen.
+      input.addEventListener('input', saveSecret);
+      input.addEventListener('change', () => {
+        if (input.value === '') return;
+        window.api.setSecret(`${src.id}.${f.secretName}`, input.value);
+        input.placeholder = '•••••• (opgeslagen, ' + input.value.length + ' tekens)';
       });
     } else if (f.type === 'picker') {
       input = renderPickerField(src, rerender);
