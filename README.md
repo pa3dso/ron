@@ -1,0 +1,81 @@
+# TickerLine
+
+Een zelfstandige **desktop-tickerbalk voor Windows 11**: een horizontaal scrollende
+nieuwsregel onderaan het scherm, los van welke browser dan ook. De balk past zich aan
+schermbreedte, resolutie en DPI aan en kan met één handeling aan/uit.
+
+## Functies
+
+- **Onderaan-het-scherm balk** met echte Windows *AppBar*-registratie: het bureaublad-
+  werkgebied wordt verkleind, dus gemaximaliseerde vensters overlappen de balk niet.
+  (Uitschakelbaar → dan gewone altijd-bovenop overlay.)
+- **Instellingen → Weergave**: snelheid (px/s), balkhoogte, lettertype, tekstgrootte,
+  gewicht, tekstkleur, achtergrondkleur + dekking, tussenruimte, scheidingsteken,
+  looprichting, pauze-bij-hover. Alles live, zonder herstart.
+- **Instellingen → Bronnen**: meerdere bronnen combineren, elk met eigen kleur/label,
+  interval en max. aantal items. Mengmodus: om beurten / nieuwste eerst / bronvolgorde.
+- **Bronnen**:
+  - **RSS / Atom** — titel (of titel + samenvatting).
+  - **Home Assistant** — `persistent_notification`-meldingen (near-realtime via websocket)
+    of gekozen entiteiten. Long-lived access token.
+  - **E-mail** — IMAP naar `mail.pa3dso.nl`, **alleen het onderwerp** van berichten
+    (ongelezen, of sinds N uur). De body wordt nooit opgehaald.
+  - **Tekstbestand** — een `.txt` (per regel of als geheel), volgt wijzigingen.
+  - **Web-element (F12-picker)** — open een pagina, klik de elementen aan die je wilt
+    tonen; er wordt een uniek CSS-selectorpad opgeslagen, de tekst wordt geschoond en
+    als tickerregel getoond. Werkt ook op JavaScript-/SPA-pagina's (optie "JavaScript
+    uitvoeren").
+- **Aan/uit** met één handeling: klik op het tray-icoon, of de sneltoets (standaard
+  `Ctrl+Alt+T`), of de schakelaar bovenin de instellingen. Uit = balk weg én
+  schermruimte terug.
+- **Met Windows starten** (autostart) in- of uitschakelbaar.
+- Config als JSON in de userData-map; secrets (token/wachtwoord) versleuteld met
+  Windows DPAPI (`safeStorage`) in `secrets.enc`.
+
+## Ontwikkelen
+
+```bash
+npm install
+node scripts/gen-icons.js   # eenmalig, genereert de tray/app-iconen
+npm start
+```
+
+Ontwikkelen kan op Linux/macOS; de AppBar-integratie, autostart en secret-encryptie
+zijn alleen op Windows 11 volledig te testen. Buiten Windows gedraagt de balk zich als
+een gewone onderaan-overlay.
+
+## Bouwen (Windows-installer)
+
+```bash
+npm run dist
+```
+
+Levert in `dist/` een NSIS-installer én een portable `.exe` (x64).
+
+## Architectuur
+
+```
+src/main/        Electron main-proces
+  main.js        vensters, tray, sneltoets, IPC, layout
+  appbar.js      SHAppBarMessage via koffi (no-op buiten Windows)
+  config.js      JSON-config + defaults
+  secrets.js     safeStorage-encryptie
+  aggregator.js  per bron pollen/subscriben, ontdubbelen, mengen
+  sources/       rss · homeassistant · email · textfile · webscrape · clean
+src/preload/     contextBridge-API's (ticker / settings / picker)
+src/renderer/
+  ticker/        de scrollende balk (rAF-marquee, px/seconde)
+  settings/      instellingen-UI (Weergave / Bronnen / Algemeen)
+vendor/finder.js unieke-CSS-selector generator voor de picker
+```
+
+## Testen (kort)
+
+1. `npm start` op Windows 11 → balk onderaan; maximaliseer een venster → dekt de balk
+   niet af. Wissel resolutie → balk herpositioneert.
+2. Voeg een RSS-bron toe → koppen scrollen.
+3. Sleep de sliders / kies lettertype en kleur → balk verandert direct.
+4. Tray-klik of `Ctrl+Alt+T` → balk uit + werkgebied terug; nogmaals → terug.
+5. Web-element: open de picker op een site, klik een kop → "Klaar" → verschijnt in de balk.
+6. E-mail: gebruiker + wachtwoord voor `mail.pa3dso.nl` → onderwerpen verschijnen.
+7. Home Assistant: basis-URL + token → maak een `persistent_notification` → verschijnt.

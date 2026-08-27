@@ -1,0 +1,454 @@
+'use strict';
+
+// ---------------------------------------------------------------------------
+// mini helpers
+// ---------------------------------------------------------------------------
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else if (k === 'html') n.innerHTML = v;
+    else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+    else if (v === true) n.setAttribute(k, '');
+    else if (v !== false && v != null) n.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) n.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return n;
+}
+const debounce = (fn, ms = 250) => {
+  let t;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+};
+const getPath = (o, p) => p.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
+function setPath(o, p, v) {
+  const ks = p.split('.');
+  const last = ks.pop();
+  let cur = o;
+  for (const k of ks) cur = cur[k] = cur[k] || {};
+  cur[last] = v;
+  return o;
+}
+const nestedPatch = (p, v) => setPath({}, p, v);
+
+const DEFAULT_POLL = { rss: 300, homeassistant: 60, email: 120, textfile: 30, webscrape: 600 };
+
+// ---------------------------------------------------------------------------
+let state = { config: null, schemas: {}, status: {} };
+let fonts = [];
+let displays = [];
+
+async function init() {
+  const r = await window.api.getConfig();
+  state.config = r.config;
+  state.schemas = r.schemas || {};
+  state.status = r.status || {};
+  [fonts, displays] = await Promise.all([window.api.listFonts(), window.api.listDisplays()]);
+
+  setupTabs();
+  renderMaster();
+  renderAppearance();
+  renderAddTypes();
+  renderSources();
+  renderGeneral();
+
+  window.api.onStatus((s) => { state.status = s; updateStatusBadges(); });
+  window.api.onConfigChanged((cfg) => { state.config = cfg; });
+}
+
+// ---------------------------------------------------------------------------
+function setupTabs() {
+  document.querySelectorAll('.tabs button').forEach((b) => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
+      const id = b.dataset.tab;
+      document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + id));
+    });
+  });
+}
+
+function renderMaster() {
+  const t = document.getElementById('master-toggle');
+  const lab = document.getElementById('master-label');
+  const sync = () => { lab.textContent = t.checked ? 'Tickerbalk aan' : 'Tickerbalk uit'; };
+  t.checked = !!state.config.enabled;
+  sync();
+  t.addEventListener('change', async () => {
+    state.config.enabled = t.checked;
+    sync();
+    await window.api.setConfig('general', { enabled: t.checked });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Weergave
+// ---------------------------------------------------------------------------
+const APPEARANCE_CONTROLS = [
+  { key: 'speedPxPerSec', label: 'Snelheid (px/s)', type: 'range', min: 10, max: 400, step: 5 },
+  { key: 'barHeight', label: 'Balkhoogte (px)', type: 'range', min: 16, max: 90, step: 1 },
+  { key: 'fontFamily', label: 'Lettertype', type: 'font' },
+  { key: 'fontSize', label: 'Tekstgrootte (px)', type: 'range', min: 10, max: 54, step: 1 },
+  { key: 'fontWeight', label: 'Gewicht', type: 'select', options: [300, 400, 500, 600, 700, 800] },
+  { key: 'textColor', label: 'Tekstkleur', type: 'color' },
+  { key: 'bgColor', label: 'Achtergrondkleur', type: 'color' },
+  { key: 'bgOpacity', label: 'Achtergrond-dekking', type: 'range', min: 0, max: 1, step: 0.02 },
+  { key: 'itemGap', label: 'Tussenruimte (px)', type: 'range', min: 10, max: 240, step: 5 },
+  { key: 'separator', label: 'Scheidingsteken', type: 'text' },
+  { key: 'direction', label: 'Looprichting', type: 'select', options: [['rtl', 'Naar links'], ['ltr', 'Naar rechts']] },
+  { key: 'pauseOnHover', label: 'Pauze bij muis-over', type: 'bool' },
+  { key: 'showSourceLabel', label: 'Bronlabel tonen', type: 'bool' },
+];
+
+const pushAppearance = debounce((patch) => window.api.setConfig('appearance', { appearance: patch }), 200);
+
+function renderAppearance() {
+  const grid = document.getElementById('appearance-grid');
+  grid.innerHTML = '';
+  const ap = state.config.appearance;
+
+  for (const c of APPEARANCE_CONTROLS) {
+    const id = 'ap-' + c.key;
+    let input;
+    const commit = (val) => {
+      ap[c.key] = val;
+      pushAppearance({ [c.key]: val });
+      updatePreview();
+      if (c.type === 'range') valSpan.textContent = String(val);
+    };
+
+    let valSpan;
+    if (c.type === 'range') {
+      input = el('input', { type: 'range', id, min: c.min, max: c.max, step: c.step });
+      input.value = ap[c.key];
+      valSpan = el('span', { class: 'hint', text: String(ap[c.key]) });
+      input.addEventListener('input', () => commit(c.step < 1 ? parseFloat(input.value) : parseInt(input.value, 10)));
+    } else if (c.type === 'color') {
+      input = el('input', { type: 'color', id });
+      input.value = ap[c.key] || '#000000';
+      input.addEventListener('input', () => commit(input.value));
+    } else if (c.type === 'bool') {
+      input = el('input', { type: 'checkbox', id });
+      input.checked = !!ap[c.key];
+      input.addEventListener('change', () => commit(input.checked));
+    } else if (c.type === 'select') {
+      input = el('select', { id });
+      for (const o of c.options) {
+        const [v, lbl] = Array.isArray(o) ? o : [o, o];
+        input.append(el('option', { value: v }, String(lbl)));
+      }
+      input.value = ap[c.key];
+      input.addEventListener('change', () => commit(input.value));
+    } else if (c.type === 'font') {
+      input = el('select', { id });
+      const list = fonts.length ? fonts : [ap.fontFamily || 'Segoe UI'];
+      if (ap.fontFamily && !list.includes(ap.fontFamily)) list.unshift(ap.fontFamily);
+      for (const f of list) input.append(el('option', { value: f }, f));
+      input.value = ap.fontFamily || 'Segoe UI';
+      input.addEventListener('change', () => commit(input.value));
+    } else {
+      input = el('input', { type: 'text', id });
+      input.value = ap[c.key] ?? '';
+      input.addEventListener('input', () => commit(input.value));
+    }
+
+    grid.append(el('label', { for: id }, c.label), valSpan ? el('div', {}, input, ' ', valSpan) : input);
+  }
+  updatePreview();
+}
+
+function updatePreview() {
+  const ap = state.config.appearance;
+  const box = document.querySelector('.preview');
+  const track = document.getElementById('preview-track');
+  const hex = /^#?[0-9a-f]{6}$/i.test(ap.bgColor || '') ? ap.bgColor : '#101014';
+  const n = parseInt(hex.replace('#', ''), 16);
+  box.style.background = `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${ap.bgOpacity ?? 0.92})`;
+  Object.assign(track.style, {
+    fontFamily: `"${ap.fontFamily || 'Segoe UI'}", system-ui, sans-serif`,
+    fontSize: (ap.fontSize || 18) + 'px',
+    fontWeight: ap.fontWeight || 600,
+    color: ap.textColor || '#e8e8e8',
+    animationDuration: Math.max(3, 1200 / (ap.speedPxPerSec || 90)) + 's',
+    animationDirection: ap.direction === 'ltr' ? 'reverse' : 'normal',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Bronnen
+// ---------------------------------------------------------------------------
+const META_FIELDS = [
+  { key: 'label', label: 'Naam / label', type: 'text' },
+  { key: 'color', label: 'Kleur', type: 'color' },
+  { key: 'pollSeconds', label: 'Ververs-interval (s)', type: 'number', hint: '0 = alleen realtime/bij start' },
+  { key: 'maxItems', label: 'Max. items', type: 'number' },
+];
+
+function renderAddTypes() {
+  const sel = document.getElementById('add-type');
+  sel.innerHTML = '';
+  for (const [k, v] of Object.entries(state.schemas)) sel.append(el('option', { value: k }, v.label));
+
+  document.getElementById('add-source').onclick = async () => {
+    const type = sel.value;
+    const schema = state.schemas[type];
+    const cfg = {};
+    for (const f of schema.fields) {
+      if (f.type === 'secret' || f.type === 'picker') continue;
+      if ('default' in f) cfg[f.key] = f.default;
+    }
+    if (type === 'webscrape') cfg.selectors = [];
+    const src = {
+      id: 's' + Date.now().toString(36),
+      type,
+      label: schema.label,
+      color: '#5b8def',
+      enabled: true,
+      pollSeconds: DEFAULT_POLL[type] ?? 300,
+      maxItems: 15,
+      cfg,
+    };
+    state.config.sources.push(src);
+    await saveSources();
+    renderSources();
+    const card = document.querySelector(`[data-src="${src.id}"] .body`);
+    if (card) card.hidden = false;
+  };
+
+  document.getElementById('refresh-all').onclick = () => window.api.refreshSources();
+}
+
+async function saveSources() {
+  await window.api.setConfig('sources', { sources: state.config.sources });
+}
+
+function renderSources() {
+  const wrap = document.getElementById('source-list');
+  wrap.innerHTML = '';
+  if (!state.config.sources.length) {
+    wrap.append(el('p', { class: 'hint' }, 'Nog geen bronnen. Kies een type en klik "Bron toevoegen".'));
+    return;
+  }
+  for (const src of state.config.sources) wrap.append(renderSourceCard(src));
+  updateStatusBadges();
+}
+
+function renderSourceCard(src) {
+  const schema = state.schemas[src.type] || { label: src.type, fields: [] };
+  const body = el('div', { class: 'body', hidden: true });
+
+  const head = el('div', { class: 'head' },
+    el('span', { class: 'dot', style: `background:${src.color || '#9aa'}` }),
+    el('span', { class: 'name' }, src.label || src.type),
+    el('span', { class: 'type' }, schema.label),
+    el('span', { class: 'spacer' }),
+    el('span', { class: 'badge', 'data-badge': src.id }, '—'),
+    (() => {
+      const cb = el('input', { type: 'checkbox', title: 'Ingeschakeld' });
+      cb.checked = !!src.enabled;
+      cb.addEventListener('change', async () => { src.enabled = cb.checked; await saveSources(); });
+      return el('label', { class: 'hint' }, cb, ' aan');
+    })(),
+    el('button', { class: 'ghost', onclick: () => (body.hidden = !body.hidden) }, 'Bewerken'),
+    el('button', {
+      class: 'danger',
+      onclick: async () => {
+        if (!confirm(`Bron "${src.label}" verwijderen?`)) return;
+        state.config.sources = state.config.sources.filter((s) => s !== src);
+        await saveSources();
+        renderSources();
+      },
+    }, 'Verwijderen'),
+  );
+
+  const fg = el('div', { class: 'field-grid' });
+  const rerender = () => {
+    const card = renderSourceCard(src);
+    card.querySelector('.body').hidden = false;
+    body.closest('.source').replaceWith(card);
+  };
+
+  const addField = (f, container, readVal, writeVal) => {
+    const id = `f-${src.id}-${f.key}`;
+    let input;
+    if (f.type === 'bool') {
+      input = el('input', { type: 'checkbox', id });
+      input.checked = !!readVal();
+      input.addEventListener('change', () => { writeVal(input.checked); rerender(); });
+    } else if (f.type === 'select') {
+      input = el('select', { id });
+      for (const o of f.options) input.append(el('option', { value: o }, o));
+      input.value = readVal() ?? f.default;
+      input.addEventListener('change', () => { writeVal(input.value); rerender(); });
+    } else if (f.type === 'color') {
+      input = el('input', { type: 'color', id });
+      input.value = readVal() || '#5b8def';
+      input.addEventListener('input', () => writeVal(input.value));
+    } else if (f.type === 'number') {
+      input = el('input', { type: 'number', id });
+      input.value = readVal() ?? '';
+      input.addEventListener('input', () => writeVal(input.value === '' ? '' : Number(input.value)));
+    } else if (f.type === 'csv') {
+      input = el('input', { type: 'text', id, placeholder: 'sensor.x, binary_sensor.y' });
+      input.value = (readVal() || []).join(', ');
+      input.addEventListener('input', () =>
+        writeVal(input.value.split(',').map((s) => s.trim()).filter(Boolean)));
+    } else if (f.type === 'secret') {
+      const has = (src._secrets || {})[f.secretName];
+      input = el('input', { type: 'password', id, placeholder: has ? '•••••• (ingesteld — leeg laten om te behouden)' : 'niet ingesteld' });
+      input.addEventListener('change', async () => {
+        if (input.value === '') return;
+        await window.api.setSecret(`${src.id}.${f.secretName}`, input.value);
+        input.value = '';
+        input.placeholder = '•••••• (ingesteld)';
+      });
+    } else if (f.type === 'picker') {
+      input = renderPickerField(src, rerender);
+    } else {
+      input = el('input', { type: 'text', id });
+      input.value = readVal() ?? '';
+      input.addEventListener('input', () => writeVal(input.value));
+    }
+    container.append(el('label', { for: id }, f.label), input);
+  };
+
+  for (const f of META_FIELDS) {
+    addField(f, fg,
+      () => src[f.key],
+      (v) => { src[f.key] = v; if (f.key === 'label') head.querySelector('.name').textContent = v; if (f.key === 'color') head.querySelector('.dot').style.background = v; });
+  }
+
+  for (const f of schema.fields) {
+    if (f.when) {
+      const [k, val] = Object.entries(f.when)[0];
+      if ((src.cfg || {})[k] !== val) continue;
+    }
+    if (f.type === 'secret') { addField(f, fg, () => null, () => {}); continue; }
+    addField(f, fg,
+      () => (src.cfg || {})[f.key],
+      (v) => { src.cfg = src.cfg || {}; src.cfg[f.key] = v; });
+  }
+
+  const testOut = el('pre', { class: 'test-out' });
+  const actions = el('div', { class: 'row' },
+    el('button', {
+      class: 'primary',
+      onclick: async () => { await saveSources(); testOut.textContent = 'Opgeslagen.'; },
+    }, 'Opslaan'),
+    el('button', {
+      class: 'ghost',
+      onclick: async () => {
+        testOut.textContent = 'Testen…';
+        try {
+          const items = await window.api.testSource(JSON.parse(JSON.stringify(src)));
+          testOut.textContent = items.length
+            ? items.map((i) => '• ' + i.text).join('\n')
+            : '(geen items teruggekregen)';
+        } catch (e) { testOut.textContent = 'Fout: ' + (e.message || e); }
+      },
+    }, 'Testen'),
+  );
+
+  body.append(fg, actions, testOut);
+  return el('div', { class: 'source', 'data-src': src.id }, head, body);
+}
+
+function renderPickerField(src, rerender) {
+  const box = el('div', {});
+  const list = el('div', { class: 'selectors-box' });
+  const sels = (src.cfg && src.cfg.selectors) || [];
+  if (sels.length) for (const s of sels) list.append(el('code', {}, s.selector || s));
+  else list.append(el('span', { class: 'hint' }, 'nog niets geselecteerd'));
+
+  const btn = el('button', {
+    onclick: async () => {
+      const url = (src.cfg || {}).url;
+      if (!url) { alert('Vul eerst de pagina-URL in.'); return; }
+      btn.disabled = true;
+      btn.textContent = 'Picker geopend…';
+      try {
+        const res = await window.api.openPicker(url, sels);
+        if (res && !res.cancelled) {
+          src.cfg = src.cfg || {};
+          src.cfg.selectors = res.selectors || [];
+          await saveSources();
+          rerender();
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Selecteer elementen';
+      }
+    },
+  }, 'Selecteer elementen');
+
+  box.append(list, el('div', { class: 'row' }, btn));
+  return box;
+}
+
+function updateStatusBadges() {
+  for (const [id, st] of Object.entries(state.status || {})) {
+    const b = document.querySelector(`[data-badge="${id}"]`);
+    if (!b) continue;
+    if (st.ok) { b.className = 'badge ok'; b.textContent = `ok · ${st.count ?? 0}`; }
+    else { b.className = 'badge err'; b.textContent = st.error ? 'fout' : '—'; b.title = st.error || ''; }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Algemeen
+// ---------------------------------------------------------------------------
+function renderGeneral() {
+  const grid = document.getElementById('general-grid');
+  grid.innerHTML = '';
+  const cfg = state.config;
+
+  const controls = [
+    {
+      key: 'display', label: 'Scherm', type: 'select',
+      options: [['primary', 'Primair scherm (automatisch)'], ...displays.map((d) => [d.id, d.label])],
+    },
+    { key: 'hotkey', label: 'Sneltoets aan/uit', type: 'text', hint: 'bv. Control+Alt+T' },
+    { key: 'autostart', label: 'Met Windows starten', type: 'bool' },
+    { key: 'appbar.reserveSpace', label: 'Schermruimte reserveren (AppBar)', type: 'bool' },
+    {
+      key: 'mergeMode', label: 'Volgorde van bronnen', type: 'select',
+      options: [['round-robin', 'Om beurten'], ['recency', 'Nieuwste eerst'], ['priority', 'Bronvolgorde']],
+    },
+    { key: 'itemTtlMinutes', label: 'Bewaartijd items (min)', type: 'number' },
+  ];
+
+  for (const c of controls) {
+    const id = 'g-' + c.key.replace('.', '-');
+    let input;
+    const commit = (v) => {
+      setPath(state.config, c.key, v);
+      window.api.setConfig('general', nestedPatch(c.key, v));
+    };
+    if (c.type === 'bool') {
+      input = el('input', { type: 'checkbox', id });
+      input.checked = !!getPath(cfg, c.key);
+      input.addEventListener('change', () => commit(input.checked));
+    } else if (c.type === 'select') {
+      input = el('select', { id });
+      for (const [v, lbl] of c.options) input.append(el('option', { value: v }, lbl));
+      input.value = getPath(cfg, c.key) ?? c.options[0][0];
+      input.addEventListener('change', () => commit(input.value));
+    } else if (c.type === 'number') {
+      input = el('input', { type: 'number', id });
+      input.value = getPath(cfg, c.key) ?? '';
+      input.addEventListener('change', () => commit(Number(input.value)));
+    } else {
+      input = el('input', { type: 'text', id });
+      input.value = getPath(cfg, c.key) ?? '';
+      input.addEventListener('change', () => commit(input.value));
+    }
+    grid.append(el('label', { for: id }, c.label), c.hint ? el('div', {}, input, ' ', el('span', { class: 'hint' }, c.hint)) : input);
+  }
+
+  document.getElementById('export-cfg').onclick = () => window.api.exportConfig();
+  document.getElementById('import-cfg').onclick = async () => {
+    const r = await window.api.importConfig();
+    if (r) location.reload();
+  };
+}
+
+init();
