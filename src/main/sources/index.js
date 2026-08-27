@@ -38,6 +38,7 @@ const SCHEMAS = {
       { key: 'port', label: 'Poort (993 = TLS, 143 = STARTTLS)', type: 'number', default: 993 },
       { key: 'tls', label: 'Impliciete TLS (poort 993)', type: 'bool', default: true },
       { key: 'allowInvalidCert', label: 'Certificaat niet verifiëren', type: 'bool', default: false },
+      { key: 'allowInsecure', label: 'Onversleuteld toestaan (server zonder STARTTLS)', type: 'bool', default: false },
       { key: 'user', label: 'Gebruiker', type: 'text', required: true },
       { key: 'password', label: 'Wachtwoord', type: 'secret', secretName: 'password', required: true },
       { key: 'folder', label: 'Map', type: 'text', default: 'INBOX' },

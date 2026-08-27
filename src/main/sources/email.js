@@ -8,6 +8,8 @@ const { cleanText } = require('./clean');
  * IMAP -> ALLEEN het onderwerp van berichten. De body wordt nooit opgehaald.
  * cfg: {
  *   host, port=993, tls=true, user, folder='INBOX',
+ *   allowInvalidCert: bool,   // eigen/self-signed certificaat toestaan
+ *   allowInsecure: bool,      // login zonder TLS toestaan (server zonder STARTTLS/IMAPS)
  *   filter: 'unseen' | 'sinceHours', sinceHours=24, maxItems
  * }
  * Secret: "<sourceId>.password"
@@ -19,14 +21,15 @@ async function fetchItems(source, ctx) {
   if (!password) throw new Error('geen wachtwoord ingesteld voor deze e-mailbron');
 
   const port = Number(cfg.port) || 993;
-  // 993 = impliciete TLS; 143 = STARTTLS. Expliciete cfg.tls wint.
+  // 993 = impliciete TLS; 143 = STARTTLS (of plain als allowInsecure). Expliciete cfg.tls wint.
   const secure = cfg.tls != null ? cfg.tls !== false : port === 993;
 
   const client = new ImapFlow({
     host: cfg.host,
     port,
     secure,
-    requireTLS: !secure, // bij poort 143: STARTTLS afdwingen, nooit plaintext login
+    // Alleen STARTTLS afdwingen als de gebruiker onversleuteld NIET expliciet toestaat.
+    requireTLS: !secure && !cfg.allowInsecure,
     tls: {
       servername: cfg.host,
       rejectUnauthorized: !cfg.allowInvalidCert, // homelab-mailservers hebben vaak een eigen cert
@@ -41,8 +44,8 @@ async function fetchItems(source, ctx) {
   try {
     await client.connect();
   } catch (e) {
-    const hint = /greeting|version number|ECONNRESET|EPROTO/i.test(e.message)
-      ? ` — controleer poort/TLS: 993 = TLS aan, 143 = TLS uit (STARTTLS)`
+    const hint = /greeting|version number|ECONNRESET|EPROTO|starttls/i.test(e.message)
+      ? ' — controleer poort/TLS: 993 = TLS aan; 143 = TLS uit; biedt de server geen STARTTLS, zet dan "Onversleuteld toestaan" aan'
       : '';
     throw new Error(e.message + hint);
   }

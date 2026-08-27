@@ -17,11 +17,39 @@ function ok(name, cond, extra) {
 const R = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+function cspTests() {
+  console.log('\nCSP — externe stylesheet mag laden (style-src bevat \'self\')');
+  for (const f of ['src/renderer/ticker/index.html', 'src/renderer/settings/index.html']) {
+    const html = R(f);
+    const m = /style-src([^;"]*)/.exec(html);
+    ok(`${path.basename(path.dirname(f))}: style-src bevat 'self'`, !!m && /'self'/.test(m[1]),
+      m ? m[0] : '(geen style-src)');
+    ok(`${path.basename(path.dirname(f))}: <link rel=stylesheet> aanwezig`, /<link[^>]+stylesheet/.test(html));
+  }
+}
+
 async function tickerTests() {
   console.log('\nticker.js — applyStyle zet CSS-variabelen');
   const html = R('src/renderer/ticker/index.html');
-  const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'file:///t/' });
+  const tickerDir = path.join(__dirname, '..', 'src', 'renderer', 'ticker');
+  // stylesheet handmatig inline zetten (jsdom laadt file:// resources niet betrouwbaar),
+  // zodat we de cascade kunnen controleren.
+  const cssInline = R('src/renderer/ticker/ticker.css');
+  const htmlInline = html.replace(
+    '<link rel="stylesheet" href="ticker.css" />',
+    `<style>${cssInline}</style>`
+  );
+  const dom = new JSDOM(htmlInline, {
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+    url: 'file://' + tickerDir + '/index.html',
+  });
   const { window } = dom;
+
+  const barCS = window.getComputedStyle(window.document.getElementById('bar'));
+  ok('ticker.css toegepast (#bar position:fixed)', barCS.position === 'fixed', 'position=' + barCS.position);
+  ok('ticker.css: .item gebruikt var(--text-color)', /\.item\s*\{[^}]*var\(--text-color\)/.test(cssInline));
 
   // meet-stubs
   Object.defineProperty(window.HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return 5000; } });
@@ -155,6 +183,7 @@ async function settingsTests() {
 }
 
 (async () => {
+  cspTests();
   await tickerTests();
   await settingsTests();
   console.log(`\n${passed} ok, ${failed} fout`);
