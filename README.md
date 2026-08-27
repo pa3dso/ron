@@ -11,11 +11,12 @@ schermbreedte, resolutie en DPI aan en kan met één handeling aan/uit.
   (Uitschakelbaar → dan gewone altijd-bovenop overlay.)
 - **Instellingen → Weergave**: snelheid (px/s), balkhoogte, lettertype, tekstgrootte,
   gewicht, tekstkleur, achtergrondkleur + dekking, tussenruimte, scheidingsteken,
-  looprichting, pauze-bij-hover, en **1/2/3 fragmenten** (de balk in stukken; een
-  fragment zonder bron blijft leeg). Bij 2/3 fragmenten: instelbare **ruimte
-  tussen de fragmenten** (toont alleen de achtergrond) en **per fragment**
-  afwijkende snelheid, richting, lettertype/grootte/gewicht, tekst- en
-  achtergrondkleur, tussenruimte, scheidingsteken en tag-weergave. Alles live.
+  **1/2/3 fragmenten** (de balk in stukken; een fragment zonder bron blijft
+  leeg) met instelbare **ruimte ertussen** die alleen de achtergrond toont.
+  De weergave-instellingen (snelheid, richting, lettertype/grootte/gewicht,
+  tekst-/achtergrondkleur, dekking, tussenruimte, scheidingsteken, pauze-bij-hover,
+  tag tonen) zijn **per fragment** in te stellen: 1 fragment = 1 set, 3 fragmenten
+  = 3 losse sets, elk apart opgeslagen (herstart-bestendig). Alles live.
 - **Per bron (tag)**: eigen kleur, lettertype en grootte voor het label, een
   optioneel **logo** (wordt bij het kiezen genormaliseerd naar 64 px hoog; geen
   logo → niets getoond), en in welk fragment de bron loopt.

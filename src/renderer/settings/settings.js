@@ -32,17 +32,19 @@ function setPath(o, p, v) {
 const nestedPatch = (p, v) => setPath({}, p, v);
 
 // Diep in-place samenvoegen: behoudt bestaande object-referenties (belangrijk omdat
-// render-functies state.config(.appearance) vasthouden in closures).
-// `sources` wordt met opzet NIET meegemerged: zolang het instellingenvenster open
-// is, is de renderer de eigenaar van die lijst (kaart-closures wijzen naar de
-// bron-objecten). Import/herladen ververst de lijst expliciet via loadState().
-function deepAssign(target, src, skip = ['sources']) {
+// render-functies state.config(.appearance / .fragments) vasthouden in closures).
+// `sources` en `appearance.fragments` worden met opzet NIET meegemerged: zolang het
+// instellingenvenster open is, is de renderer de eigenaar van die lijsten (de
+// bewerk-closures wijzen naar de objecten erin). Import/herladen ververst expliciet
+// via loadState() + renderAll().
+const DEEP_ASSIGN_SKIP = ['sources', 'fragments'];
+function deepAssign(target, src) {
   if (!src || typeof src !== 'object') return target;
   for (const k of Object.keys(src)) {
-    if (skip.includes(k)) continue;
+    if (DEEP_ASSIGN_SKIP.includes(k)) continue;
     const sv = src[k];
     if (sv && typeof sv === 'object' && !Array.isArray(sv) && target[k] && typeof target[k] === 'object') {
-      deepAssign(target[k], sv, []);
+      deepAssign(target[k], sv);
     } else {
       target[k] = sv;
     }
@@ -111,9 +113,18 @@ function renderMaster() {
 // ---------------------------------------------------------------------------
 // Weergave
 // ---------------------------------------------------------------------------
-const APPEARANCE_CONTROLS = [
-  { key: 'speedPxPerSec', label: 'Snelheid (px/s)', type: 'range', min: 10, max: 400, step: 5 },
+// Balkbrede instellingen (niet per fragment).
+const BAR_CONTROLS = [
   { key: 'barHeight', label: 'Balkhoogte (px)', type: 'range', min: 16, max: 90, step: 1 },
+  { key: 'segments', label: 'Aantal fragmenten', type: 'select', options: [[1, '1'], [2, '2'], [3, '3']] },
+  { key: 'fragmentGap', label: 'Ruimte tussen fragmenten (px)', type: 'range', min: 0, max: 200, step: 4 },
+  { key: 'windowTransparent', label: 'Doorzichtig venster', type: 'bool' },
+];
+
+// Instellingen die per fragment gelden. Bij 1 fragment is dit gewoon "de balk".
+const FRAGMENT_CONTROLS = [
+  { key: 'speedPxPerSec', label: 'Snelheid (px/s)', type: 'range', min: 10, max: 400, step: 5 },
+  { key: 'direction', label: 'Looprichting', type: 'select', options: [['rtl', 'Naar links'], ['ltr', 'Naar rechts']] },
   { key: 'fontFamily', label: 'Lettertype', type: 'font' },
   { key: 'fontSize', label: 'Tekstgrootte (px)', type: 'range', min: 10, max: 54, step: 1 },
   { key: 'fontWeight', label: 'Gewicht', type: 'select', options: [300, 400, 500, 600, 700, 800] },
@@ -122,17 +133,9 @@ const APPEARANCE_CONTROLS = [
   { key: 'bgOpacity', label: 'Achtergrond-dekking', type: 'range', min: 0, max: 1, step: 0.02 },
   { key: 'itemGap', label: 'Tussenruimte (px)', type: 'range', min: 10, max: 240, step: 5 },
   { key: 'separator', label: 'Scheidingsteken', type: 'text' },
-  { key: 'direction', label: 'Looprichting', type: 'select', options: [['rtl', 'Naar links'], ['ltr', 'Naar rechts']] },
   { key: 'pauseOnHover', label: 'Pauze bij muis-over', type: 'bool' },
   { key: 'showSourceLabel', label: 'Bronlabel (tag) tonen', type: 'bool' },
-  { key: 'segments', label: 'Aantal fragmenten', type: 'select', options: [[1, '1'], [2, '2'], [3, '3']] },
-  { key: 'fragmentGap', label: 'Ruimte tussen fragmenten (px)', type: 'range', min: 0, max: 200, step: 4 },
-  { key: 'windowTransparent', label: 'Doorzichtig venster', type: 'bool' },
 ];
-
-// Welke instellingen per fragment overschrijfbaar zijn (verwijzen naar bovenstaande defs).
-const FRAGMENT_KEYS = ['speedPxPerSec', 'direction', 'fontFamily', 'fontSize', 'fontWeight',
-  'textColor', 'bgColor', 'bgOpacity', 'itemGap', 'separator', 'showSourceLabel'];
 
 // Accumuleer deel-patches: bij snel achter elkaar wijzigen (kleur, dan font, dan grootte)
 // mag geen enkele wijziging verloren gaan. Een gewone debounce hield alleen de laatste call.
@@ -192,6 +195,10 @@ function buildControl(c, id, get, set, onCommit) {
   return valSpan ? el('div', {}, input, ' ', valSpan) : input;
 }
 
+function fragCount() {
+  return Math.min(3, Math.max(1, Number(state.config.appearance.segments) || 1));
+}
+
 function renderAppearance() {
   const grid = document.getElementById('appearance-grid');
   grid.innerHTML = '';
@@ -199,61 +206,64 @@ function renderAppearance() {
   ap.fragments = Array.isArray(ap.fragments) ? ap.fragments : [];
   while (ap.fragments.length < 3) ap.fragments.push({});
 
-  for (const c of APPEARANCE_CONTROLS) {
+  for (const c of BAR_CONTROLS) {
     const node = buildControl(c, 'ap-' + c.key,
       () => ap[c.key],
       (v) => { ap[c.key] = v; },
       (v) => {
         pushAppearance({ [c.key]: v });
         updatePreview();
-        if (c.key === 'segments') renderFragmentOverrides();
+        if (c.key === 'segments') onSegmentsChanged(Number(v) || 1);
       });
     grid.append(el('label', { for: 'ap-' + c.key }, c.label), node);
   }
 
-  renderFragmentOverrides();
+  renderFragments();
   updatePreview();
 }
 
-function renderFragmentOverrides() {
+// Bij méér fragmenten: nieuwe fragmenten starten als kopie van fragment 1,
+// zodat ze direct los verder in te stellen zijn.
+function onSegmentsChanged(n) {
+  const ap = state.config.appearance;
+  for (let i = 1; i < n; i++) {
+    if (!ap.fragments[i] || Object.keys(ap.fragments[i]).length === 0) {
+      ap.fragments[i] = JSON.parse(JSON.stringify(ap.fragments[0] || {}));
+    }
+  }
+  pushAppearance({ fragments: ap.fragments });
+  renderFragments();
+  updatePreview();
+}
+
+// Precies zoveel instelling-blokken als er fragmenten zijn (1, 2 of 3).
+function renderFragments() {
   const host = document.getElementById('fragment-overrides');
   if (!host) return;
   host.innerHTML = '';
   const ap = state.config.appearance;
-  ap.fragments = Array.isArray(ap.fragments) ? ap.fragments : [];
-  while (ap.fragments.length < 3) ap.fragments.push({});
+  const n = fragCount();
 
-  const n = Math.min(3, Math.max(1, Number(ap.segments) || 1));
-  if (n < 2) return;
-
-  host.append(el('h2', {}, 'Per fragment'));
-  host.append(el('p', { class: 'hint' },
-    'Elk fragment is los in te stellen. De velden staan voorgevuld met de algemene waarde — wijzig wat je anders wilt. ' +
-    '"Gelijk aan balk" wist alle afwijkingen van dat fragment.'));
+  host.append(el('h2', {}, n === 1 ? 'Weergave' : 'Weergave per fragment'));
 
   for (let i = 0; i < n; i++) {
     const frag = ap.fragments[i] || (ap.fragments[i] = {});
     const grid = el('div', { class: 'field-grid' });
     const reset = el('button', {
       class: 'ghost',
-      onclick: () => {
-        ap.fragments[i] = {};
-        pushAppearance({ fragments: ap.fragments });
-        renderFragmentOverrides();
-        updatePreview();
-      },
-    }, 'Gelijk aan balk');
+      onclick: () => { ap.fragments[i] = {}; pushAppearance({ fragments: ap.fragments }); renderFragments(); updatePreview(); },
+    }, 'Standaardwaarden');
     const block = el('div', { class: 'source' },
       el('div', { class: 'head' },
-        el('span', { class: 'name' }, `Fragment ${i + 1}`), el('span', { class: 'spacer' }), reset),
+        el('span', { class: 'name' }, n === 1 ? 'Fragment' : `Fragment ${i + 1}`),
+        el('span', { class: 'spacer' }), reset),
       el('div', { class: 'body' }, grid));
 
-    for (const key of FRAGMENT_KEYS) {
-      const c = APPEARANCE_CONTROLS.find((x) => x.key === key);
-      const id = `frag-${i}-${key}`;
+    for (const c of FRAGMENT_CONTROLS) {
+      const id = `frag-${i}-${c.key}`;
       const node = buildControl(c, id,
-        () => (hasVal(frag[key]) ? frag[key] : ap[key]), // voorgevuld met de algemene waarde
-        (v) => { frag[key] = v; },
+        () => (hasVal(frag[c.key]) ? frag[c.key] : ap[c.key]), // voorgevuld met de standaardwaarde
+        (v) => { frag[c.key] = v; },
         () => { pushAppearance({ fragments: ap.fragments }); updatePreview(); });
       grid.append(el('label', { for: id }, c.label), node);
     }
@@ -265,18 +275,20 @@ function hasVal(v) { return v !== undefined && v !== null && v !== ''; }
 
 function updatePreview() {
   const ap = state.config.appearance;
+  const f0 = (Array.isArray(ap.fragments) && ap.fragments[0]) || {};
+  const v = (k) => (hasVal(f0[k]) ? f0[k] : ap[k]); // toon fragment 1
   const box = document.querySelector('.preview');
   const track = document.getElementById('preview-track');
-  const hex = /^#?[0-9a-f]{6}$/i.test(ap.bgColor || '') ? ap.bgColor : '#101014';
+  const hex = /^#?[0-9a-f]{6}$/i.test(v('bgColor') || '') ? v('bgColor') : '#101014';
   const n = parseInt(hex.replace('#', ''), 16);
-  box.style.background = `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${ap.bgOpacity ?? 0.92})`;
+  box.style.background = `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${v('bgOpacity') ?? 0.92})`;
   Object.assign(track.style, {
-    fontFamily: `"${ap.fontFamily || 'Segoe UI'}", system-ui, sans-serif`,
-    fontSize: (ap.fontSize || 18) + 'px',
-    fontWeight: ap.fontWeight || 600,
-    color: ap.textColor || '#e8e8e8',
-    animationDuration: Math.max(3, 1200 / (ap.speedPxPerSec || 90)) + 's',
-    animationDirection: ap.direction === 'ltr' ? 'reverse' : 'normal',
+    fontFamily: `"${v('fontFamily') || 'Segoe UI'}", system-ui, sans-serif`,
+    fontSize: (v('fontSize') || 18) + 'px',
+    fontWeight: v('fontWeight') || 600,
+    color: v('textColor') || '#e8e8e8',
+    animationDuration: Math.max(3, 1200 / (v('speedPxPerSec') || 90)) + 's',
+    animationDirection: v('direction') === 'ltr' ? 'reverse' : 'normal',
   });
 }
 

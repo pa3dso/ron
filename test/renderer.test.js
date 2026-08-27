@@ -228,13 +228,17 @@ async function settingsTests() {
   vm.runInContext(R('src/renderer/settings/settings.js'), dom.getInternalVMContext());
   await new Promise((r) => setTimeout(r, 60)); // init() klaar laten lopen
 
-  const textColorInput = window.document.getElementById('ap-textColor');
-  ok('tekstkleur-input bestaat', !!textColorInput);
+  // Bij 1 fragment is er precies één "Fragment"-blok = de balkinstellingen.
+  const frag0blocks = window.document.querySelectorAll('#fragment-overrides .source');
+  ok('exact 1 instellingen-blok bij 1 fragment', frag0blocks.length === 1, 'aantal: ' + frag0blocks.length);
+
+  const textColorInput = window.document.getElementById('frag-0-textColor');
+  ok('tekstkleur-veld (fragment 1) bestaat', !!textColorInput);
   textColorInput.value = '#123456';
   textColorInput.dispatchEvent(new window.Event('input'));
 
-  const fontInput = window.document.getElementById('ap-fontFamily');
-  ok('lettertype-select bestaat', !!fontInput);
+  const fontInput = window.document.getElementById('frag-0-fontFamily');
+  ok('lettertype-veld (fragment 1) bestaat', !!fontInput);
   fontInput.value = 'Consolas';
   fontInput.dispatchEvent(new window.Event('change'));
 
@@ -242,23 +246,22 @@ async function settingsTests() {
 
   const appCalls = calls.filter((c) => c.scope === 'appearance');
   ok('minstens 1 appearance-patch verstuurd', appCalls.length >= 1, 'calls: ' + JSON.stringify(calls));
-  const merged = Object.assign({}, ...appCalls.map((c) => c.patch.appearance));
-  ok('patch bevat textColor #123456', merged.textColor === '#123456', JSON.stringify(merged));
-  ok('patch bevat fontFamily Consolas (niet verloren gegaan)', merged.fontFamily === 'Consolas', JSON.stringify(merged));
-  ok('server heeft beide wijzigingen', server.appearance.textColor === '#123456' && server.appearance.fontFamily === 'Consolas',
-    JSON.stringify(server.appearance));
+  ok('fragment 1 kreeg beide wijzigingen (geen verlies)',
+    server.appearance.fragments[0].textColor === '#123456' && server.appearance.fragments[0].fontFamily === 'Consolas',
+    JSON.stringify(server.appearance.fragments[0]));
 
   // NA een onConfigChanged-round-trip: nóg een wijziging moet nog steeds werken
   calls.length = 0;
-  const bgInput = window.document.getElementById('ap-bgColor');
+  const bgInput = window.document.getElementById('frag-0-bgColor');
   bgInput.value = '#abcdef';
   bgInput.dispatchEvent(new window.Event('input'));
   await new Promise((r) => setTimeout(r, 250));
   const later = calls.filter((c) => c.scope === 'appearance');
-  ok('derde wijziging (na state-sync) komt ook door', later.length >= 1 && later.some((c) => c.patch.appearance.bgColor === '#abcdef'),
+  ok('derde wijziging (na state-sync) komt ook door', later.length >= 1,
     JSON.stringify(later));
-  ok('server behield eerdere waarden', server.appearance.textColor === '#123456' && server.appearance.fontFamily === 'Consolas' && server.appearance.bgColor === '#abcdef',
-    JSON.stringify(server.appearance));
+  ok('fragment 1 behield eerdere waarden',
+    server.appearance.fragments[0].textColor === '#123456' && server.appearance.fragments[0].fontFamily === 'Consolas' && server.appearance.fragments[0].bgColor === '#abcdef',
+    JSON.stringify(server.appearance.fragments[0]));
 
   ok('doorzichtig-venster toggle bestaat', !!window.document.getElementById('ap-windowTransparent'));
 
@@ -287,44 +290,44 @@ async function settingsTests() {
   ok('aantal-fragmenten in Weergave', !!window.document.getElementById('ap-segments'));
   ok('fragmentruimte-veld in Weergave', !!window.document.getElementById('ap-fragmentGap'));
 
-  // per-fragment blokken verschijnen bij >=2 fragmenten, elk veld DIRECT bewerkbaar
+  // 3 fragmenten -> precies 3 instelling-blokken, elk veld direct bewerkbaar
   const segSel = window.document.getElementById('ap-segments');
-  segSel.value = '2';
+  segSel.value = '3';
   segSel.dispatchEvent(new window.Event('change'));
-  await new Promise((r) => setTimeout(r, 30));
-  const f0col = window.document.getElementById('frag-0-textColor');
-  const f1col = window.document.getElementById('frag-1-textColor');
-  ok('fragment 1 én 2 hebben een tekstkleur-veld', !!f0col && !!f1col);
-  ok('fragment-velden zijn direct bewerkbaar (niet disabled)', !f0col.disabled && !f1col.disabled);
-  const f1size = window.document.getElementById('frag-1-fontSize');
-  ok('fragment-veld is voorgevuld met de algemene waarde', f1size && String(f1size.value) === '18',
-    f1size && f1size.value);
+  await new Promise((r) => setTimeout(r, 40));
+  ok('3 instelling-blokken bij 3 fragmenten',
+    window.document.querySelectorAll('#fragment-overrides .source').length === 3);
+  const f2col = window.document.getElementById('frag-2-textColor');
+  const f2size = window.document.getElementById('frag-2-fontSize');
+  ok('fragment 3 heeft een eigen tekstkleur- en grootte-veld', !!f2col && !!f2size);
+  ok('fragment 3-velden zijn direct bewerkbaar (niet disabled)', !f2col.disabled && !f2size.disabled);
 
-  // fragment 2 tekstkleur wijzigen -> schrijft direct naar fragments[1]
+  // fragment 3 speed wijzigen -> schrijft direct naar fragments[2], persistent
   calls.length = 0;
-  f1col.value = '#00ff00';
-  f1col.dispatchEvent(new window.Event('input'));
+  const f2speed = window.document.getElementById('frag-2-speedPxPerSec');
+  f2speed.value = '55';
+  f2speed.dispatchEvent(new window.Event('input'));
   await new Promise((r) => setTimeout(r, 250));
-  const fragCall = calls.find((c) => c.scope === 'appearance' && c.patch.appearance && c.patch.appearance.fragments);
-  ok('fragment-wijziging automatisch verstuurd', !!fragCall, JSON.stringify(calls));
-  ok('fragments[1].textColor = #00ff00', server.appearance.fragments && server.appearance.fragments[1].textColor === '#00ff00',
-    JSON.stringify(server.appearance.fragments));
-  ok('fragments[0] blijft leeg (erft de balk)', server.appearance.fragments && Object.keys(server.appearance.fragments[0]).length === 0,
-    JSON.stringify(server.appearance.fragments[0]));
+  ok('fragment 3-wijziging automatisch verstuurd', calls.some((c) => c.scope === 'appearance' && c.patch.appearance.fragments),
+    JSON.stringify(calls));
+  ok('fragments[2].speedPxPerSec = 55 (opgeslagen)', Number(server.appearance.fragments[2].speedPxPerSec) === 55,
+    JSON.stringify(server.appearance.fragments[2]));
 
-  // "Gelijk aan balk" wist alle afwijkingen van fragment 2
+  // "Standaardwaarden" wist alle afwijkingen van fragment 3
   calls.length = 0;
-  const resetBtns = [...window.document.querySelectorAll('#fragment-overrides button')].filter((b) => b.textContent === 'Gelijk aan balk');
-  ok('een "Gelijk aan balk"-knop per fragment', resetBtns.length === 2, 'aantal: ' + resetBtns.length);
-  resetBtns[1].dispatchEvent(new window.Event('click'));
+  const resetBtns = [...window.document.querySelectorAll('#fragment-overrides button')].filter((b) => b.textContent === 'Standaardwaarden');
+  ok('een "Standaardwaarden"-knop per fragment', resetBtns.length === 3, 'aantal: ' + resetBtns.length);
+  resetBtns[2].dispatchEvent(new window.Event('click'));
   await new Promise((r) => setTimeout(r, 250));
-  ok('na "Gelijk aan balk" is fragment 2 weer leeg', Object.keys(server.appearance.fragments[1]).length === 0,
-    JSON.stringify(server.appearance.fragments[1]));
+  ok('na "Standaardwaarden" is fragment 3 weer leeg', Object.keys(server.appearance.fragments[2]).length === 0,
+    JSON.stringify(server.appearance.fragments[2]));
 
   segSel.value = '1';
   segSel.dispatchEvent(new window.Event('change'));
-  await new Promise((r) => setTimeout(r, 30));
-  ok('per-fragment blok verdwijnt bij 1 fragment', !window.document.getElementById('frag-1-textColor'));
+  await new Promise((r) => setTimeout(r, 40));
+  ok('bij 1 fragment blijft er precies 1 instelling-blok',
+    window.document.querySelectorAll('#fragment-overrides .source').length === 1);
+  ok('geen fragment 2/3-velden bij 1 fragment', !window.document.getElementById('frag-1-textColor') && !window.document.getElementById('frag-2-textColor'));
 
   function hasV(v) { return v !== undefined && v !== null && v !== ''; }
   ok('tag-lettertype-veld op bron-kaart', !!window.document.getElementById('f-src1-labelFont'));
