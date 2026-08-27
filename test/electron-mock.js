@@ -65,10 +65,13 @@ function makeElectronMock(opts = {}) {
     isPackaged: false,
   });
 
-  const displays =
-    opts.displays || [
-      { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, size: { width: 1920, height: 1080 }, scaleFactor: 1 },
-    ];
+  const displays = (opts.displays || [
+    { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, size: { width: 1920, height: 1080 }, scaleFactor: 1 },
+  ]).map((d) => ({
+    // werkgebied = bounds minus een gesimuleerde taakbalk van 40 px onderaan
+    workArea: d.workArea || { x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height - 40 },
+    ...d,
+  }));
   const screen = mk({
     getPrimaryDisplay: () => displays[0],
     getAllDisplays: () => displays,

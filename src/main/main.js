@@ -194,7 +194,9 @@ function layoutTicker() {
   const cfg = config.get();
   const d = targetDisplay();
   const h = Math.max(12, Math.round(Number(cfg.appearance.barHeight) || 34));
-  console.log(`[layout] scherm ${d.id} bounds=${d.bounds.x},${d.bounds.y} ${d.bounds.width}x${d.bounds.height} balkhoogte=${h} appbar=${!!(cfg.appbar && cfg.appbar.reserveSpace)}`);
+  console.log(`[layout] scherm ${d.id} bounds=${d.bounds.width}x${d.bounds.height}@${d.bounds.x},${d.bounds.y} ` +
+    `workArea=${d.workArea.width}x${d.workArea.height}@${d.workArea.x},${d.workArea.y} ` +
+    `balkhoogte=${h} appbar-gewenst=${!!(cfg.appbar && cfg.appbar.reserveSpace)}`);
   const wantReserve = !!(cfg.appbar && cfg.appbar.reserveSpace) && appbar.IS_WIN;
 
   if (wantReserve) {
@@ -207,16 +209,19 @@ function layoutTicker() {
         x: Math.round(dip.x), y: Math.round(dip.y),
         width: Math.round(dip.width), height: Math.round(dip.height),
       });
+      console.log(`[layout] via AppBar: ${Math.round(dip.width)}x${Math.round(dip.height)}@${Math.round(dip.x)},${Math.round(dip.y)}`);
       return;
     }
+    console.warn('[layout] AppBar-registratie niet beschikbaar; val terug op een gewone strook boven de taakbalk');
   }
 
-  // Fallback / niet-Windows: gewone strook onderaan zonder schermruimte te reserveren.
+  // Fallback / niet-Windows: strook onder in het WERKGEBIED (dus BOVEN de taakbalk),
+  // niet in d.bounds -> anders komt de balk achter de taakbalk en is hij onzichtbaar.
   appbar.removeAppBar(tickerWin);
-  const b = d.bounds;
-  const bounds = { x: b.x, y: b.y + b.height - h, width: b.width, height: h };
+  const wa = d.workArea;
+  const bounds = { x: wa.x, y: wa.y + wa.height - h, width: wa.width, height: h };
   tickerWin.setBounds(bounds);
-  console.log(`[layout] balk geplaatst op ${bounds.x},${bounds.y} ${bounds.width}x${bounds.height}`);
+  console.log(`[layout] balk geplaatst (fallback) op ${bounds.width}x${bounds.height}@${bounds.x},${bounds.y}`);
 }
 
 // Ligt het venster (deels) binnen een zichtbaar scherm? Zo niet -> naar primair.
