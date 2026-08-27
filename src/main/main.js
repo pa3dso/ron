@@ -76,6 +76,10 @@ function init() {
     }
     console.log(`  - ${s.id} ${s.type} enabled=${s.enabled} poll=${s.pollSeconds}s ${detail ? '→ ' + detail : ''}`);
   }
+  if (!cfgNow.enabled) {
+    console.log('[config] LET OP: de tickerbalk staat UIT (enabled=false). ' +
+      'Zet aan via het tray-icoon, de sneltoets, of de schakelaar in Instellingen.');
+  }
 
   aggregator.start();
   setEnabled(config.get().enabled, /*persist*/ false);
@@ -364,17 +368,18 @@ function registerHotkeyFromConfig() {
 function applyAutostart() {
   if (process.platform !== 'win32' && process.platform !== 'darwin') return;
   const openAtLogin = !!config.get().autostart;
+  const custom =
+    process.platform === 'win32' && !app.isPackaged
+      ? { path: process.execPath, args: [path.resolve(app.getAppPath())] }
+      : {};
   try {
-    const opts = { openAtLogin, openAsHidden: false };
-    if (process.platform === 'win32' && !app.isPackaged) {
-      // Niet-geïnstalleerd (dev/portable): expliciet electron.exe + het app-pad
-      // registreren, anders start Windows bij het inloggen kale Electron.
-      opts.path = process.execPath;
-      opts.args = [path.resolve(app.getAppPath())];
-    }
-    app.setLoginItemSettings(opts);
-    const eff = app.getLoginItemSettings();
-    console.log(`[autostart] met Windows starten = ${openAtLogin} (geregistreerd: ${eff.openAtLogin})`);
+    // Niet-geïnstalleerd (dev/portable): expliciet electron.exe + het app-pad
+    // registreren, anders start Windows bij het inloggen kale Electron.
+    app.setLoginItemSettings({ openAtLogin, openAsHidden: false, ...custom });
+    // Uitlezen MET hetzelfde pad/args, anders is de meting altijd false op Windows.
+    const eff = app.getLoginItemSettings(custom);
+    console.log(`[autostart] met Windows starten = ${openAtLogin} (in register: ${eff.openAtLogin}` +
+      `${custom.path ? `, via "${custom.path}" "${custom.args[0]}"` : ''})`);
   } catch (e) {
     console.error('[autostart]', e.message);
   }
