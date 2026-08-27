@@ -37,7 +37,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   console.log('\nopstart');
   const need = ['config:get', 'config:set', 'config:export', 'config:import', 'secret:set', 'fonts:list',
-    'displays:list', 'ticker:toggle', 'sources:refresh', 'source:test', 'picker:open', 'log:open', 'log:path'];
+    'displays:list', 'ticker:toggle', 'sources:refresh', 'source:test', 'picker:open', 'log:open', 'log:path', 'logo:pick'];
   ok('alle kern-IPC-handlers geregistreerd', need.every((k) => k in H),
     'ontbreekt: ' + need.filter((k) => !(k in H)).join(','));
   ok('ticker kreeg een setStyle bij opstart', styleEvents().length >= 1);
@@ -135,6 +135,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok('autostart:true gepersisteerd (herstart-bestendig)', afterCfg.autostart === true);
   await H['config:set']({}, { scope: 'general', patch: { autostart: false } });
   ok('autostart uitzetten -> openAtLogin:false', mock.state.loginItem.openAtLogin === false);
+
+  console.log('\ncosmetica: fragmenten + logo');
+  await H['config:set']({}, { scope: 'appearance', patch: { appearance: { segments: 3 } } });
+  const stg = styleEvents().at(-1);
+  ok('segments=3 doorgestuurd naar ticker', stg && Number(stg[1].segments) === 3, JSON.stringify(stg && stg[1].segments));
+  const diskSeg = JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
+  ok('segments gepersisteerd', Number(diskSeg.appearance.segments) === 3);
+  const logoRes = await H['logo:pick'](); // mock-dialog geannuleerd -> null, geen crash
+  ok('logo:pick zonder keuze -> null', logoRes === null);
 
   console.log(`\n${passed} ok, ${failed} fout`);
   Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true });

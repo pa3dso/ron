@@ -1,21 +1,19 @@
 'use strict';
 
-const track = document.getElementById('track');
-const viewport = document.getElementById('viewport');
 const bar = document.getElementById('bar');
 const root = document.documentElement;
 
 let style = {};
-let items = [];
+let allItems = [];
 let enabled = true;
 let pxPerSec = 90;
 let direction = 'rtl';
 let pauseOnHover = true;
 let showLabel = true;
 let separator = '  •  ';
+let segCount = 1;
 
-let unitWidth = 0;
-let pos = 0;
+let segments = []; // [{ root, viewport, track, items, unitWidth, pos }]
 let paused = false;
 let lastT = 0;
 let itemsKey = '';
@@ -31,7 +29,8 @@ function hexToRgba(hex, a) {
 }
 
 function structuralKey(s) {
-  return [s.fontFamily, s.fontSize, s.fontWeight, s.itemGap, s.separator, s.direction, s.showSourceLabel, s.barHeight].join('|');
+  return [s.fontFamily, s.fontSize, s.fontWeight, s.itemGap, s.separator, s.direction,
+    s.showSourceLabel, s.barHeight, s.segments].join('|');
 }
 
 function applyStyle(s) {
@@ -42,6 +41,7 @@ function applyStyle(s) {
   pauseOnHover = style.pauseOnHover !== false;
   showLabel = style.showSourceLabel !== false;
   separator = style.separator == null ? '  •  ' : String(style.separator);
+  segCount = Math.min(3, Math.max(1, Number(style.segments) || 1));
 
   root.style.setProperty('--bar-height', (Number(style.barHeight) || 34) + 'px');
   root.style.setProperty(
@@ -54,25 +54,68 @@ function applyStyle(s) {
   root.style.setProperty('--item-gap', (Number(style.itemGap) || 60) + 'px');
   root.style.setProperty('--bg', hexToRgba(style.bgColor || '#101014', style.bgOpacity));
 
-  // Alleen herbouwen als de lay-out echt verandert (niet voor kleur/snelheid).
-  if (structuralKey(style) !== prevKey || unitWidth === 0) build();
-  else if (direction === 'ltr' && pos > 0) pos = -unitWidth;
+  ensureSegments(segCount);
+  if (structuralKey(style) !== prevKey || segments.some((s) => s.unitWidth === 0 && s.items.length)) {
+    distribute(allItems);
+    segments.forEach(buildSegment);
+  }
+}
+
+function ensureSegments(n) {
+  if (segments.length === n && bar.childElementCount === n) return;
+  bar.innerHTML = '';
+  segments = [];
+  for (let i = 0; i < n; i++) {
+    const segRoot = document.createElement('div');
+    segRoot.className = 'segment';
+    const viewport = document.createElement('div');
+    viewport.className = 'seg-viewport';
+    const track = document.createElement('div');
+    track.className = 'seg-track';
+    viewport.appendChild(track);
+    segRoot.appendChild(viewport);
+    bar.appendChild(segRoot);
+    segments.push({ root: segRoot, viewport, track, items: [], unitWidth: 0, pos: 0 });
+  }
+}
+
+function distribute(items) {
+  for (const s of segments) s.items = [];
+  for (const it of items) {
+    let seg = Number(it.segment) || 1;
+    if (seg < 1) seg = 1;
+    if (seg > segCount) seg = segCount; // bron wijst naar een niet-bestaand fragment -> laatste
+    segments[seg - 1].items.push(it);
+  }
 }
 
 function makeItemEl(it) {
   const el = document.createElement('span');
   el.className = 'item';
+
+  if (it.logoData) {
+    const img = document.createElement('img');
+    img.className = 'logo';
+    img.src = it.logoData;
+    img.alt = '';
+    el.appendChild(img);
+  }
   if (showLabel && it.label) {
     const lab = document.createElement('span');
     lab.className = 'label';
     lab.textContent = it.label;
     lab.style.color = it.color || 'inherit';
+    if (it.labelFont) lab.style.fontFamily = `"${it.labelFont}", var(--font-family)`;
+    if (it.labelSize != null && it.labelSize !== '') {
+      lab.style.fontSize = /^\d+(\.\d+)?$/.test(String(it.labelSize)) ? it.labelSize + 'px' : String(it.labelSize);
+    }
     el.appendChild(lab);
   }
   const txt = document.createElement('span');
   txt.className = 'text';
   txt.textContent = it.text;
   el.appendChild(txt);
+
   const sep = document.createElement('span');
   sep.className = 'sep';
   sep.textContent = separator;
@@ -80,57 +123,55 @@ function makeItemEl(it) {
   return el;
 }
 
-function build() {
-  track.innerHTML = '';
+function buildSegment(s) {
+  s.track.innerHTML = '';
 
-  if (!items.length) {
-    const e = document.createElement('span');
-    e.className = 'empty';
-    e.textContent =
-      'TickerLine — nog geen berichten. Open de instellingen (tray-icoon) om bronnen toe te voegen.';
-    track.appendChild(e);
-    unitWidth = 0;
-    pos = 0;
-    track.style.transform = 'translateX(0)';
+  if (!s.items.length) {
+    // Leeg fragment -> gewoon niets tonen.
+    s.unitWidth = 0;
+    s.pos = 0;
+    s.track.style.transform = 'translateX(0)';
     return;
   }
 
-  for (const it of items) track.appendChild(makeItemEl(it));
-  unitWidth = track.scrollWidth;
+  for (const it of s.items) s.track.appendChild(makeItemEl(it));
+  s.unitWidth = s.track.scrollWidth;
 
-  // Herhaal het blok tot de strip ruim breder is dan het beeld -> naadloze lus.
-  const need = viewport.clientWidth * 2 + 400;
+  const need = s.viewport.clientWidth * 2 + 400;
   let guard = 0;
-  while (track.scrollWidth < need + unitWidth && guard++ < 60) {
-    for (const it of items) track.appendChild(makeItemEl(it));
+  while (s.track.scrollWidth < need + s.unitWidth && guard++ < 60) {
+    for (const it of s.items) s.track.appendChild(makeItemEl(it));
   }
 
-  pos = direction === 'ltr' ? -unitWidth : 0;
-  track.style.transform = `translateX(${pos}px)`;
+  s.pos = direction === 'ltr' ? -s.unitWidth : 0;
+  s.track.style.transform = `translateX(${s.pos}px)`;
 }
 
 function frame(t) {
   requestAnimationFrame(frame);
   const dt = lastT ? Math.min(100, t - lastT) : 16;
   lastT = t;
-  if (!enabled || paused || unitWidth === 0) return;
+  if (!enabled || paused) return;
 
-  const step = (pxPerSec * dt) / 1000;
-  if (direction === 'ltr') {
-    pos += step;
-    if (pos >= 0) pos -= unitWidth;
-  } else {
-    pos -= step;
-    if (pos <= -unitWidth) pos += unitWidth;
+  const stepBase = (pxPerSec * dt) / 1000;
+  for (const s of segments) {
+    if (s.unitWidth === 0) continue;
+    if (direction === 'ltr') {
+      s.pos += stepBase;
+      if (s.pos >= 0) s.pos -= s.unitWidth;
+    } else {
+      s.pos -= stepBase;
+      if (s.pos <= -s.unitWidth) s.pos += s.unitWidth;
+    }
+    s.track.style.transform = `translateX(${s.pos}px)`;
   }
-  track.style.transform = `translateX(${pos}px)`;
 }
 requestAnimationFrame(frame);
 
 let resizeT;
 window.addEventListener('resize', () => {
   clearTimeout(resizeT);
-  resizeT = setTimeout(build, 150);
+  resizeT = setTimeout(() => segments.forEach(buildSegment), 150);
 });
 
 bar.addEventListener('mouseenter', () => { if (pauseOnHover) paused = true; });
@@ -140,13 +181,19 @@ if (window.ticker) {
   window.ticker.onStyle(applyStyle);
   window.ticker.onItems((next) => {
     const arr = Array.isArray(next) ? next : [];
-    // Sleutel bevat ook tekst/label/kleur, zodat een hernoemde of herkleurde bron
-    // (zelfde item-id's) de balk tóch meteen vernieuwt.
-    const key = JSON.stringify(arr.map((i) => [i.id, i.text, i.label, i.color]));
+    const key = JSON.stringify(arr.map((i) => [
+      i.id, i.text, i.label, i.color, i.segment || 1,
+      i.labelFont || '', i.labelSize || '',
+      (i.logoData || '').length + ':' + (i.logoData || '').slice(-24),
+    ]));
     if (key === itemsKey) return;
     itemsKey = key;
-    items = arr;
-    build();
+    allItems = arr;
+    distribute(allItems);
+    segments.forEach(buildSegment);
   });
   window.ticker.onEnabled((on) => { enabled = !!on; });
 }
+
+// Startsituatie: 1 leeg fragment tot de eerste stijl/items binnenkomen.
+ensureSegments(1);

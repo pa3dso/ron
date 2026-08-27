@@ -2,7 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, screen, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, dialog, shell, nativeImage } = require('electron');
 
 const CH = require('./ipc');
 const { Config } = require('./config');
@@ -469,6 +469,23 @@ function registerIpc() {
   ipcMain.handle('util:openExternal', (_e, url) => shell.openExternal(url));
   ipcMain.handle('log:open', () => shell.openPath(logger.path()));
   ipcMain.handle('log:path', () => logger.path());
+
+  ipcMain.handle('logo:pick', async () => {
+    const r = await dialog.showOpenDialog(settingsWin, {
+      properties: ['openFile'],
+      filters: [{ name: 'Afbeeldingen', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'ico'] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    try {
+      let img = nativeImage.createFromPath(r.filePaths[0]);
+      if (img.isEmpty()) throw new Error('niet-ondersteund of leeg beeldbestand');
+      if (img.getSize().height > 64) img = img.resize({ height: 64, quality: 'good' });
+      return img.toDataURL(); // genormaliseerde PNG data-URL
+    } catch (e) {
+      dialog.showErrorBox('Logo laden mislukt', String(e && e.message ? e.message : e));
+      return null;
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------

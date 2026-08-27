@@ -11,7 +11,11 @@ schermbreedte, resolutie en DPI aan en kan met één handeling aan/uit.
   (Uitschakelbaar → dan gewone altijd-bovenop overlay.)
 - **Instellingen → Weergave**: snelheid (px/s), balkhoogte, lettertype, tekstgrootte,
   gewicht, tekstkleur, achtergrondkleur + dekking, tussenruimte, scheidingsteken,
-  looprichting, pauze-bij-hover. Alles live, zonder herstart.
+  looprichting, pauze-bij-hover, en **1/2/3 fragmenten** (de balk in stukken; een
+  fragment zonder bron blijft leeg). Alles live, zonder herstart.
+- **Per bron (tag)**: eigen kleur, lettertype en grootte voor het label, een
+  optioneel **logo** (wordt bij het kiezen genormaliseerd naar 64 px hoog; geen
+  logo → niets getoond), en in welk fragment de bron loopt.
 - **Instellingen → Bronnen**: meerdere bronnen combineren, elk met eigen kleur/label,
   interval en max. aantal items. Mengmodus: om beurten / nieuwste eerst / bronvolgorde.
 - **Bronnen**:

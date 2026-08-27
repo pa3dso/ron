@@ -33,6 +33,7 @@ const DEFAULTS = {
     direction: 'rtl', // 'rtl' = tekst beweegt naar links, 'ltr' = naar rechts
     pauseOnHover: true,
     showSourceLabel: true,
+    segments: 1, // 1, 2 of 3 fragmenten
     windowTransparent: false, // doorzichtig venster kan op sommige Windows/GPU's slecht hertekenen
   },
   sources: [

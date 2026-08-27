@@ -97,9 +97,57 @@ async function tickerTests() {
   ok('losse kleurwijziging -> --bg = rgba(0,0,0,1)', rootStyle.getPropertyValue('--bg').replace(/\s/g, '') === 'rgba(0,0,0,1)');
 
   // item met tekst gerenderd?
-  const items = window.document.querySelectorAll('#track .item');
-  ok('minstens 1 .item in de track', items.length >= 1, 'aantal: ' + items.length);
-  ok('itemtekst aanwezig', /Kop een/.test(window.document.getElementById('track').textContent));
+  const items = window.document.querySelectorAll('.seg-track .item');
+  ok('minstens 1 .item in een fragment-track', items.length >= 1, 'aantal: ' + items.length);
+  ok('itemtekst aanwezig', /Kop een/.test(window.document.querySelector('.seg-track').textContent));
+
+  // --- cosmetica: per-bron label-font/-grootte + logo -----------------------
+  console.log('\nticker.js — per-bron tag-opmaak + logo');
+  const png1x1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  itemsCb([
+    { id: 'b:1', text: 'Met opmaak', label: 'BEURS', color: '#0af', ts: Date.now(),
+      labelFont: 'Consolas', labelSize: '11px', logoData: png1x1, segment: 1 },
+  ]);
+  const lab = window.document.querySelector('.seg-track .item .label');
+  ok('label bestaat', !!lab);
+  ok('label-lettertype per bron toegepast', /Consolas/.test(lab.style.fontFamily), lab.style.fontFamily);
+  ok('label-grootte per bron toegepast', lab.style.fontSize === '11px', lab.style.fontSize);
+  const logo = window.document.querySelector('.seg-track .item img.logo');
+  ok('logo-afbeelding gerenderd', !!logo && logo.getAttribute('src') === png1x1);
+
+  // geen logo -> geen img
+  itemsCb([{ id: 'c:1', text: 'Zonder logo', label: 'X', color: '#fff', ts: Date.now(), segment: 1 }]);
+  ok('geen logo -> geen img in het item', !window.document.querySelector('.seg-track .item img.logo'));
+
+  // --- fragmenten -------------------------------------------------------------
+  console.log('\nticker.js — 1/2/3 fragmenten');
+  styleCb({ ...style2(), segments: 2 });
+  itemsCb([
+    { id: 'f1:1', text: 'Links', label: 'A', color: '#fff', ts: Date.now(), segment: 1 },
+    { id: 'f2:1', text: 'Rechts', label: 'B', color: '#fff', ts: Date.now(), segment: 2 },
+  ]);
+  const segEls = window.document.querySelectorAll('#bar .segment');
+  ok('2 fragment-elementen', segEls.length === 2, 'aantal: ' + segEls.length);
+  ok('bron voor fragment 1 in fragment 1', /Links/.test(segEls[0].textContent) && !/Rechts/.test(segEls[0].textContent));
+  ok('bron voor fragment 2 in fragment 2', /Rechts/.test(segEls[1].textContent) && !/Links/.test(segEls[1].textContent));
+
+  // fragment zonder bron -> leeg
+  styleCb({ ...style2(), segments: 3 });
+  itemsCb([{ id: 'g:1', text: 'Alleen1', label: 'A', color: '#fff', ts: Date.now(), segment: 1 }]);
+  const seg3 = window.document.querySelectorAll('#bar .segment');
+  ok('3 fragmenten', seg3.length === 3);
+  ok('leeg fragment toont niets', seg3[1].textContent.trim() === '' && seg3[2].textContent.trim() === '',
+    JSON.stringify([seg3[1].textContent, seg3[2].textContent]));
+
+  // terug naar 1 fragment = ongewijzigd gedrag
+  styleCb({ ...style2(), segments: 1 });
+  ok('terug naar 1 fragment', window.document.querySelectorAll('#bar .segment').length === 1);
+
+  function style2() {
+    return { speedPxPerSec: 150, barHeight: 40, fontFamily: 'Arial', fontSize: 20, fontWeight: '600',
+      textColor: '#fff', bgColor: '#000', bgOpacity: 1, itemGap: 60, separator: ' | ',
+      direction: 'rtl', pauseOnHover: true, showSourceLabel: true };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -151,6 +199,7 @@ async function settingsTests() {
     refreshSources: async () => {}, testSource: async () => ({ ok: true, items: [] }),
     openPicker: async () => ({ selectors: [], cancelled: true }), openExternal: async () => {},
     openLog: async () => {}, logPath: async () => 'C:\\Users\\x\\AppData\\Roaming\\ticker-line\\tickerline.log',
+    pickLogo: async () => 'data:image/png;base64,AAAA',
     onConfigChanged: (cb) => { cfgChangedCb = cb; }, onStatus: () => {},
   };
 
@@ -211,6 +260,29 @@ async function settingsTests() {
   ok('server-config heeft de nieuwe URL', server.sources[0].cfg.url === 'https://nieuw.example/rss',
     JSON.stringify(server.sources[0].cfg));
   ok('logboek-instelling in Algemeen aanwezig', !!window.document.getElementById('g-debugLog'));
+
+  // cosmetica-velden aanwezig
+  ok('aantal-fragmenten in Weergave', !!window.document.getElementById('ap-segments'));
+  ok('tag-lettertype-veld op bron-kaart', !!window.document.getElementById('f-src1-labelFont'));
+  ok('tag-grootte-veld op bron-kaart', !!window.document.getElementById('f-src1-labelSize'));
+  ok('fragment-keuze op bron-kaart', !!window.document.getElementById('f-src1-segment'));
+
+  // logo kiezen -> data-URL in de bronconfig
+  calls.length = 0;
+  const logoBtn = [...window.document.querySelectorAll('.source .body button')].find((b) => b.textContent === 'Kies logo…');
+  ok('"Kies logo…"-knop aanwezig', !!logoBtn);
+  logoBtn.dispatchEvent(new window.Event('click'));
+  await new Promise((r) => setTimeout(r, 550));
+  ok('logo opgeslagen als data-URL in de bron', server.sources[0].logoData === 'data:image/png;base64,AAAA',
+    JSON.stringify(server.sources[0].logoData));
+
+  // tag-grootte wijzigen slaat op
+  calls.length = 0;
+  const lsz = window.document.getElementById('f-src1-labelSize');
+  lsz.value = '13px';
+  lsz.dispatchEvent(new window.Event('input'));
+  await new Promise((r) => setTimeout(r, 550));
+  ok('tag-grootte per bron opgeslagen', server.sources[0].labelSize === '13px', JSON.stringify(server.sources[0].labelSize));
 }
 
 (async () => {

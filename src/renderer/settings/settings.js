@@ -124,7 +124,8 @@ const APPEARANCE_CONTROLS = [
   { key: 'separator', label: 'Scheidingsteken', type: 'text' },
   { key: 'direction', label: 'Looprichting', type: 'select', options: [['rtl', 'Naar links'], ['ltr', 'Naar rechts']] },
   { key: 'pauseOnHover', label: 'Pauze bij muis-over', type: 'bool' },
-  { key: 'showSourceLabel', label: 'Bronlabel tonen', type: 'bool' },
+  { key: 'showSourceLabel', label: 'Bronlabel (tag) tonen', type: 'bool' },
+  { key: 'segments', label: 'Aantal fragmenten', type: 'select', options: [[1, '1'], [2, '2'], [3, '3']] },
   { key: 'windowTransparent', label: 'Doorzichtig venster', type: 'bool' },
 ];
 
@@ -218,8 +219,12 @@ function updatePreview() {
 // Bronnen
 // ---------------------------------------------------------------------------
 const META_FIELDS = [
-  { key: 'label', label: 'Naam / label', type: 'text' },
-  { key: 'color', label: 'Kleur', type: 'color' },
+  { key: 'label', label: 'Naam / label (tag)', type: 'text' },
+  { key: 'color', label: 'Tag-kleur', type: 'color' },
+  { key: 'labelFont', label: 'Tag-lettertype', type: 'font', allowEmpty: true },
+  { key: 'labelSize', label: 'Tag-grootte (px)', type: 'text', hint: 'leeg = automatisch' },
+  { key: 'logoData', label: 'Tag-logo', type: 'logo' },
+  { key: 'segment', label: 'Fragment', type: 'select', options: [1, 2, 3], hint: 'in welk fragment van de balk' },
   { key: 'pollSeconds', label: 'Ververs-interval (s)', type: 'number', hint: '0 = alleen realtime/bij start' },
   { key: 'maxItems', label: 'Max. items', type: 'number' },
 ];
@@ -325,8 +330,19 @@ function renderSourceCard(src) {
     } else if (f.type === 'select') {
       input = el('select', { id });
       for (const o of f.options) input.append(el('option', { value: o }, o));
-      input.value = readVal() ?? f.default;
+      input.value = readVal() ?? f.default ?? f.options[0];
       input.addEventListener('change', () => { writeVal(input.value); rerender(); });
+    } else if (f.type === 'font') {
+      input = el('select', { id });
+      if (f.allowEmpty) input.append(el('option', { value: '' }, '(zelfde als balk)'));
+      const cur = readVal() || '';
+      const list = fonts.length ? [...fonts] : [cur || 'Segoe UI'];
+      if (cur && !list.includes(cur)) list.unshift(cur);
+      for (const fam of list) input.append(el('option', { value: fam }, fam));
+      input.value = cur;
+      input.addEventListener('change', () => writeVal(input.value || ''));
+    } else if (f.type === 'logo') {
+      input = renderLogoField(src, readVal, writeVal);
     } else if (f.type === 'color') {
       input = el('input', { type: 'color', id });
       input.value = readVal() || '#5b8def';
@@ -441,6 +457,34 @@ function renderPickerField(src, rerender) {
   }, 'Selecteer elementen');
 
   box.append(list, el('div', { class: 'row' }, btn));
+  return box;
+}
+
+function renderLogoField(src, readVal, writeVal) {
+  const box = el('div', {});
+  const preview = el('img', { alt: '' });
+  preview.style.cssText = 'height:28px;width:auto;max-width:120px;object-fit:contain;background:#000;border-radius:4px;vertical-align:middle;';
+  const setPreview = () => {
+    const v = readVal();
+    if (v) { preview.src = v; preview.style.display = 'inline-block'; }
+    else { preview.removeAttribute('src'); preview.style.display = 'none'; }
+  };
+  const pick = el('button', {
+    onclick: async () => {
+      pick.disabled = true;
+      try {
+        const dataUrl = await window.api.pickLogo();
+        if (dataUrl) { writeVal(dataUrl); setPreview(); }
+      } finally { pick.disabled = false; }
+    },
+  }, 'Kies logo…');
+  const clear = el('button', {
+    class: 'ghost',
+    onclick: () => { writeVal(''); setPreview(); },
+  }, 'Wissen');
+
+  setPreview();
+  box.append(el('div', { class: 'row' }, preview, pick, clear));
   return box;
 }
 

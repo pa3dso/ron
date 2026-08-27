@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('api', {
   openExternal: (url) => ipcRenderer.invoke('util:openExternal', url),
   openLog: () => ipcRenderer.invoke('log:open'),
   logPath: () => ipcRenderer.invoke('log:path'),
+  pickLogo: () => ipcRenderer.invoke('logo:pick'),
 
   // events
   onConfigChanged: (cb) => ipcRenderer.on('config:changed', (_e, cfg) => cb(cfg)),

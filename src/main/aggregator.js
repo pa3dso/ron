@@ -164,6 +164,11 @@ class Aggregator extends EventEmitter {
         text,
         label: source.label || source.type,
         color: source.color || '#9aa',
+        // cosmetische per-bron-opties (allemaal optioneel):
+        labelFont: source.labelFont || null,
+        labelSize: source.labelSize || null,
+        logoData: source.logoData || null,
+        segment: Number(source.segment) || 1,
         sourceId: source.id,
         ts: it.ts || now, // publicatietijd (voor sorteren op recentheid)
         addedAt: now,      // wanneer wij het zagen (voor de bewaartijd/TTL)
