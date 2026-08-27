@@ -33,6 +33,9 @@ function createTray(h) {
         { label: 'Instellingen…', click: h.onSettings },
         { label: 'Bronnen nu verversen', click: h.onRefresh },
         { type: 'separator' },
+        { label: 'Logboek schrijven', type: 'checkbox', checked: !!(h.isLogging && h.isLogging()), click: h.onToggleLog },
+        { label: 'Open logbestand', click: h.onOpenLog },
+        { type: 'separator' },
         { label: 'Afsluiten', click: h.onQuit },
       ])
     );

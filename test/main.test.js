@@ -33,7 +33,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const itemEvents = () => mock.sent.filter(([c]) => c === 'ticker:setItems');
 
   console.log('\nopstart');
-  ok('15 IPC-handlers geregistreerd', Object.keys(H).length === 15, Object.keys(H).join(','));
+  const need = ['config:get', 'config:set', 'config:export', 'config:import', 'secret:set', 'fonts:list',
+    'displays:list', 'ticker:toggle', 'sources:refresh', 'source:test', 'picker:open', 'log:open', 'log:path'];
+  ok('alle kern-IPC-handlers geregistreerd', need.every((k) => k in H),
+    'ontbreekt: ' + need.filter((k) => !(k in H)).join(','));
   ok('ticker kreeg een setStyle bij opstart', styleEvents().length >= 1);
   ok('ticker kreeg items bij opstart', itemEvents().length >= 1);
 
@@ -87,6 +90,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok('rss test ok:true met items', good.ok === true && Array.isArray(good.items), JSON.stringify(good).slice(0, 120));
   const bad = await H['source:test']({}, { id: 't', type: 'email', cfg: { host: 'x.invalid', user: 'u', port: 993, tls: true } });
   ok('email test ok:false met error-tekst', bad.ok === false && typeof bad.error === 'string', JSON.stringify(bad));
+
+  console.log('\nbron-instelling wijzigen -> direct gepersisteerd (config:set sources)');
+  const cur = (await H['config:get']()).config;
+  const srcs = cur.sources.map(({ _secrets, ...s }) => s);
+  srcs.push({ id: 'edit1', type: 'rss', label: 'Bewerk', enabled: true, pollSeconds: 0, maxItems: 7,
+    cfg: { url: 'https://example.com/feed.xml', fields: 'title', stripHtml: true } });
+  await H['config:set']({}, { scope: 'sources', patch: { sources: srcs } });
+  let disk = JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
+  ok('nieuwe bron staat op schijf', disk.sources.some((s) => s.id === 'edit1'));
+  // en een wijziging van een bestaande bron
+  const srcs2 = disk.sources.map((s) => (s.id === 'edit1' ? { ...s, cfg: { ...s.cfg, url: 'https://changed.example/feed' } } : s));
+  await H['config:set']({}, { scope: 'sources', patch: { sources: srcs2 } });
+  disk = JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
+  ok('gewijzigde URL staat op schijf', disk.sources.find((s) => s.id === 'edit1').cfg.url === 'https://changed.example/feed');
+
+  console.log('\natomische opslag: backup + herstel bij corrupte config.json');
+  ok('config.json.bak bestaat na meerdere writes', fs.existsSync(path.join(userData, 'config.json.bak')));
+  const goodBak = fs.readFileSync(path.join(userData, 'config.json'), 'utf8');
+  fs.writeFileSync(path.join(userData, 'config.json.bak'), goodBak);
+  fs.writeFileSync(path.join(userData, 'config.json'), '{ dit is kapotte json ]');
+  const { Config } = require('../src/main/config');
+  const c2 = new Config();
+  ok('corrupte config -> hersteld uit .bak (bronnen intact)', Array.isArray(c2.get().sources) && c2.get().sources.some((s) => s.id === 'edit1'),
+    JSON.stringify(c2.get().sources && c2.get().sources.map((s) => s.id)));
+
+  console.log('\nlogboek');
+  const lp = await H['log:path']();
+  ok('log:path geeft een pad', typeof lp === 'string' && lp.length > 3, lp);
+  await H['config:set']({}, { scope: 'general', patch: { debugLog: true } });
+  await H['config:set']({}, { scope: 'general', patch: { debugLog: false } });
+  ok('debugLog aan/uit zonder crash', true);
 
   console.log(`\n${passed} ok, ${failed} fout`);
   try { fs.rmSync(userData, { recursive: true, force: true }); } catch {}

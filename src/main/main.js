@@ -8,12 +8,14 @@ const CH = require('./ipc');
 const { Config } = require('./config');
 const secrets = require('./secrets');
 const appbar = require('./appbar');
+const logger = require('./logger');
 const { Aggregator } = require('./aggregator');
 const { createTray } = require('./tray');
 const { registerToggleHotkey, unregister: unregisterHotkey } = require('./hotkey');
 const { SCHEMAS } = require('./sources');
 
 const isDev = process.argv.includes('--dev');
+const forceLog = process.argv.includes('--log') || isDev;
 
 let config;
 let aggregator;
@@ -49,6 +51,7 @@ if (!app.requestSingleInstanceLock()) {
 function init() {
   // --- essentieel: config, IPC, aggregator, ticker-venster -------------------
   config = new Config();
+  logger.setEnabled(forceLog || !!config.get().debugLog);
   aggregator = new Aggregator({ config, secrets });
 
   aggregator.on('items', (items) => {
@@ -88,6 +91,14 @@ function init() {
       onToggle: () => setEnabled(!config.get().enabled),
       onSettings: openSettings,
       onRefresh: () => aggregator.refreshNow(),
+      isLogging: () => logger.isEnabled(),
+      onToggleLog: () => {
+        const next = !logger.isEnabled();
+        config.set({ debugLog: next });
+        logger.setEnabled(forceLog || next);
+        tray?.refresh();
+      },
+      onOpenLog: () => shell.openPath(logger.path()),
       onQuit: () => { quitting = true; app.quit(); },
     });
   } catch (e) {
@@ -371,6 +382,7 @@ function registerIpc() {
         if ('enabled' in patch) setEnabled(patch.enabled, false);
         if ('hotkey' in patch) registerHotkeyFromConfig();
         if ('autostart' in patch) applyAutostart();
+        if ('debugLog' in patch) { logger.setEnabled(forceLog || !!patch.debugLog); tray?.refresh(); }
         if ('display' in patch || 'appbar' in patch) layoutTicker();
         if ('mergeMode' in patch || 'itemTtlMinutes' in patch) aggregator.remerge();
         break;
@@ -445,6 +457,8 @@ function registerIpc() {
   ipcMain.handle(CH.OPEN_SETTINGS, () => openSettings());
 
   ipcMain.handle('util:openExternal', (_e, url) => shell.openExternal(url));
+  ipcMain.handle('log:open', () => shell.openPath(logger.path()));
+  ipcMain.handle('log:path', () => logger.path());
 }
 
 // ---------------------------------------------------------------------------

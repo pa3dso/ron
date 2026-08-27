@@ -122,12 +122,21 @@ async function settingsTests() {
       separator: '  •  ', direction: 'rtl', pauseOnHover: true, showSourceLabel: true,
       windowTransparent: false,
     },
-    sources: [],
+    sources: [
+      { id: 'src1', type: 'rss', label: 'Test', color: '#ffffff', enabled: true, pollSeconds: 300, maxItems: 10,
+        cfg: { url: 'https://a.example/feed', fields: 'title', stripHtml: true } },
+    ],
+  };
+  const schemas = {
+    rss: { label: 'RSS', fields: [
+      { key: 'url', label: 'URL', type: 'text' },
+      { key: 'fields', label: 'Toon', type: 'select', options: ['title', 'title+summary'], default: 'title' },
+    ] },
   };
   const dm = (t, s) => { for (const k of Object.keys(s)) t[k] = (s[k] && typeof s[k] === 'object' && !Array.isArray(s[k]) && t[k]) ? dm(t[k], s[k]) : s[k]; return t; };
   let cfgChangedCb = () => {};
   window.api = {
-    getConfig: async () => ({ config: JSON.parse(JSON.stringify(server)), schemas: {}, status: {} }),
+    getConfig: async () => ({ config: JSON.parse(JSON.stringify(server)), schemas: JSON.parse(JSON.stringify(schemas)), status: {} }),
     listFonts: async () => ['Arial', 'Segoe UI', 'Consolas'],
     listDisplays: async () => [{ id: '1', label: 'Scherm 1', primary: true }],
     setConfig: async (scope, patch) => {
@@ -141,6 +150,7 @@ async function settingsTests() {
     toggleTicker: async () => true, getTickerState: async () => true,
     refreshSources: async () => {}, testSource: async () => ({ ok: true, items: [] }),
     openPicker: async () => ({ selectors: [], cancelled: true }), openExternal: async () => {},
+    openLog: async () => {}, logPath: async () => 'C:\\Users\\x\\AppData\\Roaming\\ticker-line\\tickerline.log',
     onConfigChanged: (cb) => { cfgChangedCb = cb; }, onStatus: () => {},
   };
 
@@ -180,6 +190,27 @@ async function settingsTests() {
     JSON.stringify(server.appearance));
 
   ok('doorzichtig-venster toggle bestaat', !!window.document.getElementById('ap-windowTransparent'));
+
+  // --- bron-veld wijzigen slaat automatisch op (zonder "Opslaan"-klik) -------
+  console.log('\nsettings.js — bron-veld wijzigen wordt automatisch opgeslagen');
+  // naar tab Bronnen + kaart openklappen
+  window.document.querySelector('.tabs button[data-tab="sources"]').dispatchEvent(new window.Event('click'));
+  const editBtn = [...window.document.querySelectorAll('.source .head button')].find((b) => b.textContent === 'Bewerken');
+  ok('bron-kaart met "Bewerken" aanwezig', !!editBtn);
+  editBtn.dispatchEvent(new window.Event('click'));
+
+  const urlInput = window.document.getElementById('f-src1-url');
+  ok('URL-veld van de bron aanwezig', !!urlInput);
+  calls.length = 0;
+  urlInput.value = 'https://nieuw.example/rss';
+  urlInput.dispatchEvent(new window.Event('input'));
+  await new Promise((r) => setTimeout(r, 500)); // debounce 400ms
+
+  const srcCall = calls.find((c) => c.scope === 'sources');
+  ok('bron-wijziging automatisch verstuurd (geen Opslaan-klik)', !!srcCall, JSON.stringify(calls));
+  ok('server-config heeft de nieuwe URL', server.sources[0].cfg.url === 'https://nieuw.example/rss',
+    JSON.stringify(server.sources[0].cfg));
+  ok('logboek-instelling in Algemeen aanwezig', !!window.document.getElementById('g-debugLog'));
 }
 
 (async () => {

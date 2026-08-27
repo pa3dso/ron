@@ -32,13 +32,17 @@ function setPath(o, p, v) {
 const nestedPatch = (p, v) => setPath({}, p, v);
 
 // Diep in-place samenvoegen: behoudt bestaande object-referenties (belangrijk omdat
-// render-functies state.config.appearance vasthouden in closures).
-function deepAssign(target, src) {
+// render-functies state.config(.appearance) vasthouden in closures).
+// `sources` wordt met opzet NIET meegemerged: zolang het instellingenvenster open
+// is, is de renderer de eigenaar van die lijst (kaart-closures wijzen naar de
+// bron-objecten). Import/herladen ververst de lijst expliciet via loadState().
+function deepAssign(target, src, skip = ['sources']) {
   if (!src || typeof src !== 'object') return target;
   for (const k of Object.keys(src)) {
+    if (skip.includes(k)) continue;
     const sv = src[k];
     if (sv && typeof sv === 'object' && !Array.isArray(sv) && target[k] && typeof target[k] === 'object') {
-      deepAssign(target[k], sv);
+      deepAssign(target[k], sv, []);
     } else {
       target[k] = sv;
     }
@@ -299,6 +303,10 @@ function renderSourceCard(src) {
     }, 'Verwijderen'),
   );
 
+  // Elke veldwijziging wordt automatisch (debounced) opgeslagen, zodat de config
+  // op schijf altijd de actuele instellingen bevat — ook zonder op "Opslaan" te klikken.
+  const scheduleSave = debounce(() => saveSources(), 400);
+
   const fg = el('div', { class: 'field-grid' });
   const rerender = () => {
     const card = renderSourceCard(src);
@@ -306,8 +314,9 @@ function renderSourceCard(src) {
     body.closest('.source').replaceWith(card);
   };
 
-  const addField = (f, container, readVal, writeVal) => {
+  const addField = (f, container, readVal, writeValRaw) => {
     const id = `f-${src.id}-${f.key}`;
+    const writeVal = (v) => { writeValRaw(v); scheduleSave(); }; // muteren + autosave
     let input;
     if (f.type === 'bool') {
       input = el('input', { type: 'checkbox', id });
@@ -465,6 +474,7 @@ function renderGeneral() {
       options: [['round-robin', 'Om beurten'], ['recency', 'Nieuwste eerst'], ['priority', 'Bronvolgorde']],
     },
     { key: 'itemTtlMinutes', label: 'Bewaartijd items (min)', type: 'number' },
+    { key: 'debugLog', label: 'Logboek schrijven', type: 'bool', hint: 'uitgebreid logbestand voor probleemanalyse' },
   ];
 
   for (const c of controls) {
@@ -513,6 +523,8 @@ function renderGeneral() {
     renderAll();
     flash('Config geïmporteerd en toegepast.');
   };
+  document.getElementById('open-log').onclick = () => window.api.openLog();
+  window.api.logPath().then((p) => { document.getElementById('log-path').textContent = p || ''; });
 }
 
 function flash(msg) {

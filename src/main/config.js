@@ -15,6 +15,7 @@ const DEFAULTS = {
   display: 'primary', // 'primary' of een display-id (string)
   hotkey: 'Control+Alt+T',
   autostart: false,
+  debugLog: false, // schrijf een uitgebreid logbestand (ook via --log te forceren)
   appbar: { reserveSpace: true },
   mergeMode: 'round-robin', // 'round-robin' | 'recency' | 'priority'
   itemTtlMinutes: 120,
@@ -67,16 +68,27 @@ class Config extends EventEmitter {
     this.data = this._load();
   }
 
+  _parse(raw) {
+    const merged = deepMerge(DEFAULTS, JSON.parse(raw));
+    for (const s of merged.sources || []) delete s._secrets; // UI-only rommel
+    return merged;
+  }
+
   _load() {
+    // 1) hoofdbestand
     try {
-      const raw = fs.readFileSync(this.file, 'utf8');
-      const merged = deepMerge(DEFAULTS, JSON.parse(raw));
-      // UI-only rommel opruimen die oudere versies konden wegschrijven.
-      for (const s of merged.sources || []) delete s._secrets;
-      return merged;
-    } catch (_e) {
-      return JSON.parse(JSON.stringify(DEFAULTS));
+      return this._parse(fs.readFileSync(this.file, 'utf8'));
+    } catch (e) {
+      if (e.code !== 'ENOENT') console.error('[config] config.json onleesbaar/corrupt:', e.message);
     }
+    // 2) laatste bekende goede backup
+    try {
+      const data = this._parse(fs.readFileSync(this.file + '.bak', 'utf8'));
+      console.warn('[config] hersteld uit config.json.bak');
+      return data;
+    } catch (_e) { /* geen bruikbare backup */ }
+    // 3) standaardwaarden
+    return JSON.parse(JSON.stringify(DEFAULTS));
   }
 
   get() {
@@ -104,7 +116,15 @@ class Config extends EventEmitter {
   _save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2), 'utf8');
+      const json = JSON.stringify(this.data, null, 2);
+      // Atomisch: eerst naar .tmp schrijven, dan hernoemen. Zo blijft er bij een
+      // crash tijdens het schrijven altijd een geldig config.json staan.
+      const tmp = this.file + '.tmp';
+      fs.writeFileSync(tmp, json, 'utf8');
+      try {
+        if (fs.existsSync(this.file)) fs.copyFileSync(this.file, this.file + '.bak');
+      } catch { /* backup is best-effort */ }
+      fs.renameSync(tmp, this.file);
     } catch (e) {
       console.error('[config] opslaan mislukt:', e.message);
     }

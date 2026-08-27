@@ -29,8 +29,17 @@ schermbreedte, resolutie en DPI aan en kan met één handeling aan/uit.
   `Ctrl+Alt+T`), of de schakelaar bovenin de instellingen. Uit = balk weg én
   schermruimte terug.
 - **Met Windows starten** (autostart) in- of uitschakelbaar.
-- Config als JSON in de userData-map; secrets (token/wachtwoord) versleuteld met
-  Windows DPAPI (`safeStorage`) in `secrets.enc`.
+- Config als JSON in de userData-map (`%APPDATA%\ticker-line\config.json`), **atomisch
+  opgeslagen** met een `.bak`; elke wijziging in de instellingen wordt automatisch
+  bewaard, dus na een herstart komt de app met exact de laatste instellingen op.
+  Secrets (token/wachtwoord) versleuteld met Windows DPAPI (`safeStorage`) in `secrets.enc`.
+- **Logboek**: aan/uit via tray ("Logboek schrijven") of Instellingen → Algemeen, of
+  forceer met de vlag `--log`. Schrijft alles ("onder de motorkap") naar
+  `%APPDATA%\ticker-line\tickerline.log` (roteert bij 2 MB). "Open logbestand" opent het.
+
+  ```powershell
+  node_modules\.bin\electron.cmd . --log
+  ```
 
 ## Ontwikkelen
 
