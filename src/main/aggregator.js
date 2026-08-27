@@ -147,6 +147,7 @@ class Aggregator extends EventEmitter {
       return;
     }
     const bucket = this._bucket(source.id);
+    const now = Date.now();
     if (replace) bucket.clear();
     for (const it of items) {
       const text = (it.text || '').trim();
@@ -158,7 +159,8 @@ class Aggregator extends EventEmitter {
         label: source.label || source.type,
         color: source.color || '#9aa',
         sourceId: source.id,
-        ts: it.ts || Date.now(),
+        ts: it.ts || now, // publicatietijd (voor sorteren op recentheid)
+        addedAt: now,      // wanneer wij het zagen (voor de bewaartijd/TTL)
       });
     }
     this._emitMerged();
@@ -180,9 +182,10 @@ class Aggregator extends EventEmitter {
       if (!source.enabled) continue;
       const bucket = this.buckets.get(source.id);
       if (!bucket) continue;
-      const arr = [...bucket.values()].filter((x) => x.ts >= cutoff);
-      // verlopen items ook echt uit de bucket gooien
-      for (const [h, x] of bucket) if (x.ts < cutoff) bucket.delete(h);
+      // TTL telt vanaf ingest-tijd (addedAt), niet vanaf de publicatiedatum:
+      // een RSS-kop van vanmorgen mag niet meteen sneuvelen bij een lage TTL.
+      const arr = [...bucket.values()].filter((x) => (x.addedAt || x.ts) >= cutoff);
+      for (const [h, x] of bucket) if ((x.addedAt || x.ts) < cutoff) bucket.delete(h);
       arr.sort((a, b) => b.ts - a.ts);
       if (arr.length) perSource.push(arr);
     }

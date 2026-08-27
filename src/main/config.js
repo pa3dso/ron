@@ -69,7 +69,10 @@ class Config extends EventEmitter {
   _load() {
     try {
       const raw = fs.readFileSync(this.file, 'utf8');
-      return deepMerge(DEFAULTS, JSON.parse(raw));
+      const merged = deepMerge(DEFAULTS, JSON.parse(raw));
+      // UI-only rommel opruimen die oudere versies konden wegschrijven.
+      for (const s of merged.sources || []) delete s._secrets;
+      return merged;
     } catch (_e) {
       return JSON.parse(JSON.stringify(DEFAULTS));
     }
