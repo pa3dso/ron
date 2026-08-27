@@ -3,7 +3,16 @@
 const RSSParser = require('rss-parser');
 const { cleanText } = require('./clean');
 
-const parser = new RSSParser({ timeout: 15000, headers: { 'User-Agent': 'TickerLine/0.1' } });
+// Sommige feeds (Cloudflare/mod_security) geven 406 op een kale User-Agent of
+// zonder Accept-header; doe ons daarom voor als een browser.
+const parser = new RSSParser({
+  timeout: 15000,
+  headers: {
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36',
+    Accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
+  },
+});
 
 /**
  * RSS/Atom-feed -> items op basis van titel (en optioneel samenvatting).

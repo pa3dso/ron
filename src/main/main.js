@@ -133,6 +133,7 @@ function createTickerWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: false, // voorkomt het downloaden van woordenboeken (ssl_client_socket-ruis)
     },
   });
 
@@ -227,6 +228,7 @@ function openSettings() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: false,
     },
   });
   settingsWin.loadFile(path.join(__dirname, '..', 'renderer', 'settings', 'index.html'));
@@ -398,7 +400,15 @@ function registerIpc() {
   ipcMain.handle(CH.TICKER_TOGGLE, () => { setEnabled(!config.get().enabled); return config.get().enabled; });
   ipcMain.handle(CH.TICKER_STATE, () => config.get().enabled);
   ipcMain.handle(CH.SOURCES_REFRESH, () => aggregator.refreshNow());
-  ipcMain.handle(CH.SOURCE_TEST, (_e, source) => aggregator.testSource(source));
+  ipcMain.handle(CH.SOURCE_TEST, async (_e, source) => {
+    // Nette gestructureerde uitkomst i.p.v. een throw (voorkomt stack-spam in de console).
+    try {
+      const items = await aggregator.testSource(source);
+      return { ok: true, items };
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  });
 
   ipcMain.handle(CH.PICKER_OPEN, (_e, { url, existing }) => openPicker(url, existing || []));
   ipcMain.handle(CH.OPEN_SETTINGS, () => openSettings());

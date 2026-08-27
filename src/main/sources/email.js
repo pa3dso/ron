@@ -18,17 +18,34 @@ async function fetchItems(source, ctx) {
   const password = ctx.getSecret('password');
   if (!password) throw new Error('geen wachtwoord ingesteld voor deze e-mailbron');
 
+  const port = Number(cfg.port) || 993;
+  // 993 = impliciete TLS; 143 = STARTTLS. Expliciete cfg.tls wint.
+  const secure = cfg.tls != null ? cfg.tls !== false : port === 993;
+
   const client = new ImapFlow({
     host: cfg.host,
-    port: cfg.port || 993,
-    secure: cfg.tls !== false,
+    port,
+    secure,
+    requireTLS: !secure, // bij poort 143: STARTTLS afdwingen, nooit plaintext login
+    tls: {
+      servername: cfg.host,
+      rejectUnauthorized: !cfg.allowInvalidCert, // homelab-mailservers hebben vaak een eigen cert
+    },
     auth: { user: cfg.user, pass: password },
     logger: false,
     socketTimeout: 20000,
+    greetingTimeout: 12000,
   });
 
   const out = [];
-  await client.connect();
+  try {
+    await client.connect();
+  } catch (e) {
+    const hint = /greeting|version number|ECONNRESET|EPROTO/i.test(e.message)
+      ? ` — controleer poort/TLS: 993 = TLS aan, 143 = TLS uit (STARTTLS)`
+      : '';
+    throw new Error(e.message + hint);
+  }
   try {
     const lock = await client.getMailboxLock(cfg.folder || 'INBOX');
     try {

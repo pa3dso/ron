@@ -353,10 +353,14 @@ function renderSourceCard(src) {
       onclick: async () => {
         testOut.textContent = 'Testen…';
         try {
-          const items = await window.api.testSource(JSON.parse(JSON.stringify(src)));
-          testOut.textContent = items.length
-            ? items.map((i) => '• ' + i.text).join('\n')
-            : '(geen items teruggekregen)';
+          const r = await window.api.testSource(JSON.parse(JSON.stringify(src)));
+          if (!r || r.ok === false) {
+            testOut.textContent = 'Fout: ' + ((r && r.error) || 'onbekend');
+          } else if (!r.items || !r.items.length) {
+            testOut.textContent = '(verbinding ok, maar geen items — bv. geen ongelezen mail / geen meldingen)';
+          } else {
+            testOut.textContent = r.items.map((i) => '• ' + i.text).join('\n');
+          }
         } catch (e) { testOut.textContent = 'Fout: ' + (e.message || e); }
       },
     }, 'Testen'),

@@ -35,8 +35,9 @@ const SCHEMAS = {
     label: 'E-mail (alleen onderwerp)',
     fields: [
       { key: 'host', label: 'IMAP-server', type: 'text', default: 'mail.pa3dso.nl', required: true },
-      { key: 'port', label: 'Poort', type: 'number', default: 993 },
-      { key: 'tls', label: 'TLS', type: 'bool', default: true },
+      { key: 'port', label: 'Poort (993 = TLS, 143 = STARTTLS)', type: 'number', default: 993 },
+      { key: 'tls', label: 'Impliciete TLS (poort 993)', type: 'bool', default: true },
+      { key: 'allowInvalidCert', label: 'Certificaat niet verifiëren', type: 'bool', default: false },
       { key: 'user', label: 'Gebruiker', type: 'text', required: true },
       { key: 'password', label: 'Wachtwoord', type: 'secret', secretName: 'password', required: true },
       { key: 'folder', label: 'Map', type: 'text', default: 'INBOX' },
