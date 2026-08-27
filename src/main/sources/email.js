@@ -1,8 +1,24 @@
 'use strict';
 
+const net = require('net');
 const { ImapFlow } = require('imapflow');
 const libmime = require('libmime');
 const { cleanText } = require('./clean');
+
+// Rauwe TCP-check: is de poort bereikbaar en stuurt hij een IMAP-banner?
+function probe(host, port, ms = 4000) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host, port });
+    let banner = '';
+    const done = (result) => { try { sock.destroy(); } catch {} resolve(result); };
+    sock.setTimeout(ms);
+    sock.on('connect', () => {});
+    sock.on('data', (d) => { banner += d.toString('latin1'); if (banner.length > 200) done({ tcp: true, banner: banner.trim() }); });
+    sock.on('timeout', () => done({ tcp: true, banner: banner.trim(), noBanner: !banner }));
+    sock.on('error', (e) => done({ tcp: false, error: e.message }));
+    sock.on('close', () => done({ tcp: true, banner: banner.trim(), noBanner: !banner }));
+  });
+}
 
 /**
  * IMAP -> ALLEEN het onderwerp van berichten. De body wordt nooit opgehaald.
@@ -24,30 +40,51 @@ async function fetchItems(source, ctx) {
   // 993 = impliciete TLS; 143 = STARTTLS (of plain als allowInsecure). Expliciete cfg.tls wint.
   const secure = cfg.tls != null ? cfg.tls !== false : port === 993;
 
+  const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(cfg.host) || cfg.host.includes(':');
+  const tlsOpts = { rejectUnauthorized: !cfg.allowInvalidCert };
+  if (!isIp) tlsOpts.servername = cfg.host; // SNI mag geen IP-adres zijn
+
   const client = new ImapFlow({
     host: cfg.host,
     port,
     secure,
     // Alleen STARTTLS afdwingen als de gebruiker onversleuteld NIET expliciet toestaat.
     requireTLS: !secure && !cfg.allowInsecure,
-    tls: {
-      servername: cfg.host,
-      rejectUnauthorized: !cfg.allowInvalidCert, // homelab-mailservers hebben vaak een eigen cert
-    },
+    tls: tlsOpts,
     auth: { user: cfg.user, pass: password },
     logger: false,
     socketTimeout: 20000,
     greetingTimeout: 12000,
   });
 
+  console.log(`[email ${source.id}] verbinden met ${cfg.host}:${port} (secure=${secure}, requireTLS=${!secure && !cfg.allowInsecure}, allowInsecure=${!!cfg.allowInsecure})`);
+
+  // Late socketfouten van imapflow nooit ongevangen laten (zou de app doen crashen).
+  client.on('error', () => {});
+
   const out = [];
   try {
     await client.connect();
   } catch (e) {
-    const hint = /greeting|version number|ECONNRESET|EPROTO|starttls/i.test(e.message)
-      ? ' — controleer poort/TLS: 993 = TLS aan; 143 = TLS uit; biedt de server geen STARTTLS, zet dan "Onversleuteld toestaan" aan'
-      : '';
-    throw new Error(e.message + hint);
+    try { client.close(); } catch {}
+    if (e.authenticationFailed) {
+      throw new Error('inloggen geweigerd — controleer gebruiker en wachtwoord');
+    }
+    // Diagnose: kale TCP-check om "netwerk" van "verkeerde TLS-modus" te scheiden.
+    const p = await probe(cfg.host, port);
+    let diag;
+    if (!p.tcp) {
+      diag = ` — TCP naar ${cfg.host}:${port} lukt niet (${p.error}); firewall of verkeerde poort.`;
+    } else if (p.banner && /^\*\s*OK/i.test(p.banner) && secure) {
+      diag = ` — de server stuurt een PLAT-TEXT IMAP-banner op ${port}: zet "Impliciete TLS" UIT en "Onversleuteld toestaan" AAN.`;
+    } else if (p.banner && /^\*\s*OK/i.test(p.banner)) {
+      diag = ` — de poort reageert wél met een IMAP-banner; controleer gebruiker/wachtwoord en "Onversleuteld toestaan".`;
+    } else if (p.banner) {
+      diag = ` — onverwachte banner op poort ${port}: "${p.banner.slice(0, 50)}…" (verkeerde poort? IMAP = 143 of 993).`;
+    } else {
+      diag = ` — TCP verbindt maar geen banner op ${port}; server verwacht wsl. TLS (probeer 993 + "Impliciete TLS" AAN) of verkeerde poort.`;
+    }
+    throw new Error(e.message + diag);
   }
   try {
     const lock = await client.getMailboxLock(cfg.folder || 'INBOX');

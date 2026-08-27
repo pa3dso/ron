@@ -66,10 +66,12 @@ function init() {
   console.log(`[config] ${config.file}`);
   console.log(`[config] enabled=${cfgNow.enabled} display=${cfgNow.display} bronnen=${(cfgNow.sources || []).length}`);
   for (const s of cfgNow.sources || []) {
-    console.log(
-      `  - ${s.id} ${s.type} enabled=${s.enabled} poll=${s.pollSeconds}s ` +
-      `${s.cfg && (s.cfg.url || s.cfg.baseUrl || s.cfg.path || s.cfg.host) ? '→ ' + (s.cfg.url || s.cfg.baseUrl || s.cfg.path || s.cfg.host) : ''}`
-    );
+    const c = s.cfg || {};
+    let detail = c.url || c.baseUrl || c.path || '';
+    if (s.type === 'email') {
+      detail = `${c.host || '?'}:${c.port || 993} tls=${c.tls !== false} allowInsecure=${!!c.allowInsecure} user=${c.user || '(leeg!)'}`;
+    }
+    console.log(`  - ${s.id} ${s.type} enabled=${s.enabled} poll=${s.pollSeconds}s ${detail ? '→ ' + detail : ''}`);
   }
 
   aggregator.start();
