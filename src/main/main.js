@@ -79,9 +79,10 @@ function init() {
 
   aggregator.start();
   setEnabled(config.get().enabled, /*persist*/ false);
+  setTimeout(ensureTickerOnScreen, 800); // vangnet: nooit onzichtbaar buiten beeld
 
   for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) {
-    screen.on(ev, () => layoutTicker());
+    screen.on(ev, () => { layoutTicker(); setTimeout(ensureTickerOnScreen, 300); });
   }
 
   // --- niet-essentieel: tray, sneltoets, autostart (mogen falen) ------------
@@ -91,6 +92,7 @@ function init() {
       onToggle: () => setEnabled(!config.get().enabled),
       onSettings: openSettings,
       onRefresh: () => aggregator.refreshNow(),
+      onPrimaryScreen: () => { config.set({ display: 'primary' }); layoutTicker(); tickerWin?.showInactive(); },
       isLogging: () => logger.isEnabled(),
       onToggleLog: () => {
         const next = !logger.isEnabled();
@@ -179,6 +181,10 @@ function targetDisplay() {
   if (cfg.display && cfg.display !== 'primary') {
     const d = displays.find((x) => String(x.id) === String(cfg.display));
     if (d) return d;
+    // Opgeslagen scherm-id bestaat niet meer (bv. na een reboot of het loskoppelen
+    // van een monitor) -> terugvallen op het primaire scherm i.p.v. onzichtbaar zijn.
+    console.warn(`[layout] opgeslagen scherm-id "${cfg.display}" niet gevonden; val terug op primair scherm`);
+    config.set({ display: 'primary' });
   }
   return screen.getPrimaryDisplay();
 }
@@ -188,6 +194,7 @@ function layoutTicker() {
   const cfg = config.get();
   const d = targetDisplay();
   const h = Math.max(12, Math.round(Number(cfg.appearance.barHeight) || 34));
+  console.log(`[layout] scherm ${d.id} bounds=${d.bounds.x},${d.bounds.y} ${d.bounds.width}x${d.bounds.height} balkhoogte=${h} appbar=${!!(cfg.appbar && cfg.appbar.reserveSpace)}`);
   const wantReserve = !!(cfg.appbar && cfg.appbar.reserveSpace) && appbar.IS_WIN;
 
   if (wantReserve) {
@@ -207,7 +214,25 @@ function layoutTicker() {
   // Fallback / niet-Windows: gewone strook onderaan zonder schermruimte te reserveren.
   appbar.removeAppBar(tickerWin);
   const b = d.bounds;
-  tickerWin.setBounds({ x: b.x, y: b.y + b.height - h, width: b.width, height: h });
+  const bounds = { x: b.x, y: b.y + b.height - h, width: b.width, height: h };
+  tickerWin.setBounds(bounds);
+  console.log(`[layout] balk geplaatst op ${bounds.x},${bounds.y} ${bounds.width}x${bounds.height}`);
+}
+
+// Ligt het venster (deels) binnen een zichtbaar scherm? Zo niet -> naar primair.
+function ensureTickerOnScreen() {
+  if (!tickerWin || tickerWin.isDestroyed()) return;
+  const wb = tickerWin.getBounds();
+  const onAny = screen.getAllDisplays().some((disp) => {
+    const a = disp.bounds;
+    return wb.x < a.x + a.width && wb.x + wb.width > a.x && wb.y < a.y + a.height && wb.y + wb.height > a.y;
+  });
+  if (!onAny) {
+    console.warn('[layout] balk viel buiten alle schermen; teruggezet naar primair scherm');
+    config.set({ display: 'primary' });
+    layoutTicker();
+    tickerWin.showInactive();
+  }
 }
 
 function setEnabled(on, persist = true) {

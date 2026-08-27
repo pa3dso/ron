@@ -136,6 +136,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await H['config:set']({}, { scope: 'general', patch: { autostart: false } });
   ok('autostart uitzetten -> openAtLogin:false', mock.state.loginItem.openAtLogin === false);
 
+  console.log('\nscherm-keuze: onbekend scherm-id -> terug naar primair (nooit onzichtbaar)');
+  await H['config:set']({}, { scope: 'general', patch: { display: '999999999' } });
+  await sleep(50);
+  const dcfg = (await H['config:get']()).config;
+  ok('onbekend scherm-id automatisch teruggezet naar "primary"', dcfg.display === 'primary', dcfg.display);
+  const tw = mock.state.windows.find((w) => !w._destroyed);
+  const b = tw && tw.bounds;
+  ok('balk-bounds binnen het (enige) scherm', b && b.x === 0 && b.width === 1920, JSON.stringify(b));
+
   console.log('\ncosmetica: fragmenten + logo');
   await H['config:set']({}, { scope: 'appearance', patch: { appearance: { segments: 3 } } });
   const stg = styleEvents().at(-1);

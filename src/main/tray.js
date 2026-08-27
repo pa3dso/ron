@@ -32,6 +32,7 @@ function createTray(h) {
         { type: 'separator' },
         { label: 'Instellingen…', click: h.onSettings },
         { label: 'Bronnen nu verversen', click: h.onRefresh },
+        { label: 'Balk naar primair scherm', click: h.onPrimaryScreen },
         { type: 'separator' },
         { label: 'Logboek schrijven', type: 'checkbox', checked: !!(h.isLogging && h.isLogging()), click: h.onToggleLog },
         { label: 'Open logbestand', click: h.onOpenLog },
