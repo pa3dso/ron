@@ -134,8 +134,10 @@ class Aggregator extends EventEmitter {
       const items = await mod.fetchItems(source, this._ctxFor(source));
       this._ingest(source, items, /*replace*/ true);
       this._setStatus(source.id, { ok: true, error: null, count: items.length, lastRun: Date.now() });
+      console.log(`[bron ${source.id}/${source.type}] ${items.length} item(s)`);
     } catch (e) {
       this._setStatus(source.id, { ok: false, error: e.message, lastRun: Date.now() });
+      console.warn(`[bron ${source.id}/${source.type}] FOUT: ${e.message}`);
     }
   }
 

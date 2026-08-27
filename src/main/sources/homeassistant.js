@@ -17,7 +17,17 @@ const { cleanText } = require('./clean');
  */
 
 function httpBase(baseUrl) {
-  return baseUrl.replace(/\/+$/, '');
+  let s = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!s) throw new Error('geen Home Assistant basis-URL ingesteld');
+  // veelvoorkomende typfouten repareren: "http//host", "http:/host", "host:8123"
+  s = s.replace(/^(https?)[:/]+/i, '$1://');
+  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  try {
+    new URL(s);
+  } catch {
+    throw new Error(`ongeldige basis-URL: "${baseUrl}" (verwacht bv. http://192.168.1.127:8123)`);
+  }
+  return s;
 }
 function wsUrl(baseUrl) {
   return httpBase(baseUrl).replace(/^http/i, 'ws') + '/api/websocket';

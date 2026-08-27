@@ -59,6 +59,18 @@ function init() {
 
   registerHotkeyFromConfig();
   applyAutostart();
+
+  // Inventaris van geladen bronnen (zonder secrets) -> zichtbaar in de terminal.
+  const cfgNow = config.get();
+  console.log(`[config] ${config.file}`);
+  console.log(`[config] enabled=${cfgNow.enabled} display=${cfgNow.display} bronnen=${(cfgNow.sources || []).length}`);
+  for (const s of cfgNow.sources || []) {
+    console.log(
+      `  - ${s.id} ${s.type} enabled=${s.enabled} poll=${s.pollSeconds}s ` +
+      `${s.cfg && (s.cfg.url || s.cfg.baseUrl || s.cfg.path || s.cfg.host) ? '→ ' + (s.cfg.url || s.cfg.baseUrl || s.cfg.path || s.cfg.host) : ''}`
+    );
+  }
+
   aggregator.start();
 
   setEnabled(config.get().enabled, /*persist*/ false);

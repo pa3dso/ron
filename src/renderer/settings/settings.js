@@ -99,7 +99,19 @@ const APPEARANCE_CONTROLS = [
   { key: 'showSourceLabel', label: 'Bronlabel tonen', type: 'bool' },
 ];
 
-const pushAppearance = debounce((patch) => window.api.setConfig('appearance', { appearance: patch }), 200);
+// Accumuleer deel-patches: bij snel achter elkaar wijzigen (kleur, dan font, dan grootte)
+// mag geen enkele wijziging verloren gaan. Een gewone debounce hield alleen de laatste call.
+let _apPending = null;
+let _apTimer = null;
+function pushAppearance(partial) {
+  _apPending = Object.assign(_apPending || {}, partial);
+  clearTimeout(_apTimer);
+  _apTimer = setTimeout(() => {
+    const patch = _apPending;
+    _apPending = null;
+    window.api.setConfig('appearance', { appearance: patch });
+  }, 150);
+}
 
 function renderAppearance() {
   const grid = document.getElementById('appearance-grid');
@@ -218,7 +230,9 @@ function renderAddTypes() {
 }
 
 async function saveSources() {
-  await window.api.setConfig('sources', { sources: state.config.sources });
+  // UI-only velden (bv. _secrets) niet mee terugschrijven naar de config.
+  const payload = state.config.sources.map(({ _secrets, ...s }) => s);
+  await window.api.setConfig('sources', { sources: payload });
 }
 
 function renderSources() {
