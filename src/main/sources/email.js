@@ -100,32 +100,45 @@ async function fetchItems(source, ctx) {
     throw new Error(e.message + diag);
   }
   try {
-    const lock = await client.getMailboxLock(cfg.folder || 'INBOX');
+    const box = await client.mailboxOpen(cfg.folder || 'INBOX');
     try {
-      let searchQuery;
-      if (cfg.filter === 'sinceHours') {
-        const since = new Date(Date.now() - (cfg.sinceHours || 24) * 3600 * 1000);
-        searchQuery = { since };
+      const max = source.maxItems || 15;
+      const filter = cfg.filter || 'recent';
+
+      // Bepaal welke berichten we ophalen (alleen envelope: subject + date, nooit body).
+      let range;
+      if (filter === 'unseen') {
+        range = { seen: false };
+      } else if (filter === 'sinceHours') {
+        range = { since: new Date(Date.now() - (cfg.sinceHours || 24) * 3600 * 1000) };
       } else {
-        searchQuery = { seen: false };
+        // 'recent': de laatste N berichten in de map, gelezen of niet
+        const total = box.exists || 0;
+        if (!total) { console.log(`[email ${source.id}] map "${box.path}" is leeg`); return []; }
+        range = `${Math.max(1, total - max + 1)}:*`;
       }
 
-      // Haal per bericht UITSLUITEND envelope (bevat subject + date), geen body.
-      const max = source.maxItems || 15;
-      const seen = new Set();
-      for await (const msg of client.fetch(searchQuery, { envelope: true })) {
+      const rows = [];
+      for await (const msg of client.fetch(range, { envelope: true, internalDate: true })) {
         const env = msg.envelope || {};
         let subject = env.subject || '(geen onderwerp)';
         try { subject = libmime.decodeWords(subject); } catch { /* laat staan */ }
         subject = cleanText(subject, { stripHtml: false, maxLen: cfg.maxLen || 200 });
-        if (!subject || seen.has(subject)) continue;
-        seen.add(subject);
-        const ts = env.date ? new Date(env.date).getTime() : Date.now();
-        out.push({ text: subject, ts: Number.isFinite(ts) ? ts : Date.now() });
+        if (!subject) continue;
+        const ts = (env.date && new Date(env.date).getTime()) || (msg.internalDate && msg.internalDate.getTime()) || Date.now();
+        rows.push({ text: subject, ts: Number.isFinite(ts) ? ts : Date.now() });
+      }
+      rows.sort((a, b) => b.ts - a.ts); // nieuwste eerst
+      const seenTxt = new Set();
+      for (const r of rows) {
+        if (seenTxt.has(r.text)) continue;
+        seenTxt.add(r.text);
+        out.push(r);
         if (out.length >= max) break;
       }
+      console.log(`[email ${source.id}] map "${box.path}": ${box.exists} berichten, filter=${filter} -> ${out.length} onderwerp(en)`);
     } finally {
-      lock.release();
+      await client.mailboxClose().catch(() => {});
     }
   } finally {
     await client.logout().catch(() => {});

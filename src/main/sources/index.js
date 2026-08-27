@@ -43,7 +43,7 @@ const SCHEMAS = {
       { key: 'password', label: 'Wachtwoord', type: 'secret', secretName: 'password', required: true },
       { key: 'trimPassword', label: 'Spaties om wachtwoord negeren', type: 'bool', default: false },
       { key: 'folder', label: 'Map', type: 'text', default: 'INBOX' },
-      { key: 'filter', label: 'Filter', type: 'select', options: ['unseen', 'sinceHours'], default: 'unseen' },
+      { key: 'filter', label: 'Welke berichten', type: 'select', options: ['recent', 'unseen', 'sinceHours'], default: 'recent' },
       { key: 'sinceHours', label: 'Uren terug', type: 'number', default: 24, when: { filter: 'sinceHours' } },
     ],
   },
