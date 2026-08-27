@@ -333,8 +333,18 @@ function registerHotkeyFromConfig() {
 
 function applyAutostart() {
   if (process.platform !== 'win32' && process.platform !== 'darwin') return;
+  const openAtLogin = !!config.get().autostart;
   try {
-    app.setLoginItemSettings({ openAtLogin: !!config.get().autostart });
+    const opts = { openAtLogin, openAsHidden: false };
+    if (process.platform === 'win32' && !app.isPackaged) {
+      // Niet-geïnstalleerd (dev/portable): expliciet electron.exe + het app-pad
+      // registreren, anders start Windows bij het inloggen kale Electron.
+      opts.path = process.execPath;
+      opts.args = [path.resolve(app.getAppPath())];
+    }
+    app.setLoginItemSettings(opts);
+    const eff = app.getLoginItemSettings();
+    console.log(`[autostart] met Windows starten = ${openAtLogin} (geregistreerd: ${eff.openAtLogin})`);
   } catch (e) {
     console.error('[autostart]', e.message);
   }

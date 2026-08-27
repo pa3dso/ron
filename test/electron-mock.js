@@ -60,6 +60,8 @@ function makeElectronMock(opts = {}) {
     quit() {},
     getPath: () => opts.userData || '/tmp/tl-test-userdata',
     setLoginItemSettings: (s) => { state.loginItem = s; },
+    getLoginItemSettings: () => state.loginItem || { openAtLogin: false },
+    getAppPath: () => opts.appPath || '/app',
     isPackaged: false,
   });
 

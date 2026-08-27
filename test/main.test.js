@@ -17,9 +17,12 @@ const ok = (name, cond, extra) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
+  const realPlatform = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true }); // autostart-pad testen
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-main-'));
   const mock = makeElectronMock({
     userData,
+    appPath: userData,
     displays: [
       { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, size: { width: 1920, height: 1080 }, scaleFactor: 1 },
       { id: 2, bounds: { x: 1920, y: 0, width: 2560, height: 1440 }, size: { width: 2560, height: 1440 }, scaleFactor: 1 },
@@ -122,7 +125,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await H['config:set']({}, { scope: 'general', patch: { debugLog: false } });
   ok('debugLog aan/uit zonder crash', true);
 
+  console.log('\nautostart met Windows (met Windows starten)');
+  await H['config:set']({}, { scope: 'general', patch: { autostart: true } });
+  const li = mock.state.loginItem;
+  ok('setLoginItemSettings aangeroepen met openAtLogin:true', li && li.openAtLogin === true, JSON.stringify(li));
+  ok('niet-packaged: expliciet pad + app-pad meegegeven', li && !!li.path && Array.isArray(li.args) && li.args.length === 1,
+    JSON.stringify(li));
+  const afterCfg = JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
+  ok('autostart:true gepersisteerd (herstart-bestendig)', afterCfg.autostart === true);
+  await H['config:set']({}, { scope: 'general', patch: { autostart: false } });
+  ok('autostart uitzetten -> openAtLogin:false', mock.state.loginItem.openAtLogin === false);
+
   console.log(`\n${passed} ok, ${failed} fout`);
+  Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true });
   try { fs.rmSync(userData, { recursive: true, force: true }); } catch {}
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
