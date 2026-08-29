@@ -75,6 +75,16 @@ Deze tool woont als submap `ticker-line/` in de verzamelrepo `pa3dso/ron`. Voor 
 git-/GitHub-workflow (wijzigingen doorvoeren, releases, tests in CI, historie volgen),
 zie [`docs/BIJWERKEN.md`](docs/BIJWERKEN.md).
 
+Waarom deze app op Electron draait (en wanneer je dat zou herzien): zie
+[`docs/ARCHITECTUURKEUZE.md`](docs/ARCHITECTUURKEUZE.md).
+
+## Licentie &amp; hergebruik
+
+MIT — zie [`LICENSE`](LICENSE). Wat je meelevert bij distributie (o.a. de verplichte
+`LICENSES.chromium.html` uit de Electron-build), de licenties van alle componenten, de
+privacy-/gegevensverklaring en een checklist voor een fork staan in
+[`docs/HERGEBRUIK-EN-LICENTIES.md`](docs/HERGEBRUIK-EN-LICENTIES.md).
+
 ## Bouwen (Windows-installer)
 
 ```bash
