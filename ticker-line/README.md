@@ -71,6 +71,10 @@ Ontwikkelen kan op Linux/macOS; de AppBar-integratie, autostart en secret-encryp
 zijn alleen op Windows 11 volledig te testen. Buiten Windows gedraagt de balk zich als
 een gewone onderaan-overlay.
 
+Deze tool woont als submap `ticker-line/` in de verzamelrepo `pa3dso/ron`. Voor de
+git-/GitHub-workflow (wijzigingen doorvoeren, releases, tests in CI, historie volgen),
+zie [`docs/BIJWERKEN.md`](docs/BIJWERKEN.md).
+
 ## Bouwen (Windows-installer)
 
 ```bash
