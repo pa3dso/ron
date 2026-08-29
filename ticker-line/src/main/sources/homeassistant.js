@@ -1,0 +1,130 @@
+'use strict';
+
+const WebSocket = require('ws');
+const { cleanText } = require('./clean');
+
+/**
+ * Home Assistant.
+ * cfg: {
+ *   baseUrl: 'https://ha.local:8123',
+ *   mode: 'notifications' | 'entities',
+ *   entities: ['sensor.x', ...]   // alleen voor mode 'entities'
+ * }
+ * Secret: "<sourceId>.token"  (long-lived access token)
+ *
+ * fetchItems() gebruikt de REST-API (poll). subscribe() opent daarnaast een websocket
+ * voor near-realtime meldingen.
+ */
+
+function httpBase(baseUrl) {
+  let s = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!s) throw new Error('geen Home Assistant basis-URL ingesteld');
+  // veelvoorkomende typfouten repareren: "http//host", "http:/host", "host:8123"
+  s = s.replace(/^(https?)[:/]+/i, '$1://');
+  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
+  try {
+    new URL(s);
+  } catch {
+    throw new Error(`ongeldige basis-URL: "${baseUrl}" (verwacht bv. http://192.168.1.127:8123)`);
+  }
+  return s;
+}
+function wsUrl(baseUrl) {
+  return httpBase(baseUrl).replace(/^http/i, 'ws') + '/api/websocket';
+}
+
+function stateToItem(st) {
+  const attr = st.attributes || {};
+  if (st.entity_id.startsWith('persistent_notification.')) {
+    const title = attr.title ? String(attr.title).trim() : '';
+    const msg = attr.message ? String(attr.message).trim() : st.state;
+    const text = cleanText(title ? `${title}: ${msg}` : msg, { stripHtml: true, maxLen: 300 });
+    return text ? { text, ts: Date.parse(st.last_changed) || Date.now() } : null;
+  }
+  const name = attr.friendly_name || st.entity_id;
+  const unit = attr.unit_of_measurement ? ` ${attr.unit_of_measurement}` : '';
+  const text = cleanText(`${name}: ${st.state}${unit}`, { stripHtml: true, maxLen: 200 });
+  return text ? { text, ts: Date.parse(st.last_changed) || Date.now() } : null;
+}
+
+async function fetchItems(source, ctx) {
+  const cfg = source.cfg || {};
+  if (!cfg.baseUrl) return [];
+  const token = ctx.getSecret('token');
+  if (!token) throw new Error('geen Home Assistant token ingesteld');
+
+  const res = await fetch(httpBase(cfg.baseUrl) + '/api/states', {
+    headers: { Authorization: 'Bearer ' + token },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`HA API ${res.status}`);
+  const states = await res.json();
+
+  let picked;
+  if (cfg.mode === 'entities') {
+    const want = new Set(cfg.entities || []);
+    picked = states.filter((s) => want.has(s.entity_id));
+  } else {
+    picked = states.filter((s) => s.entity_id.startsWith('persistent_notification.'));
+  }
+
+  return picked.map(stateToItem).filter(Boolean).slice(0, source.maxItems || 20);
+}
+
+/**
+ * Realtime: open websocket en roep onItems([...]) aan bij relevante state-wijzigingen.
+ * Retourneert een stop-functie.
+ */
+function subscribe(source, ctx, onItems) {
+  const cfg = source.cfg || {};
+  const token = ctx.getSecret('token');
+  if (!cfg.baseUrl || !token) return () => {};
+
+  let ws = null;
+  let closed = false;
+  let reconnectTimer = null;
+  let msgId = 1;
+  const want = cfg.mode === 'entities' ? new Set(cfg.entities || []) : null;
+
+  function connect() {
+    if (closed) return;
+    ws = new WebSocket(wsUrl(cfg.baseUrl), { handshakeTimeout: 15000 });
+
+    ws.on('message', (raw) => {
+      let m;
+      try { m = JSON.parse(raw.toString()); } catch { return; }
+      if (m.type === 'auth_required') {
+        ws.send(JSON.stringify({ type: 'auth', access_token: token }));
+      } else if (m.type === 'auth_ok') {
+        ws.send(JSON.stringify({ id: msgId++, type: 'subscribe_events', event_type: 'state_changed' }));
+      } else if (m.type === 'auth_invalid') {
+        ws.close();
+      } else if (m.type === 'event' && m.event && m.event.data && m.event.data.new_state) {
+        const st = m.event.data.new_state;
+        const relevant = want ? want.has(st.entity_id) : st.entity_id.startsWith('persistent_notification.');
+        if (!relevant) return;
+        const item = stateToItem(st);
+        if (item) onItems([item]);
+      }
+    });
+
+    ws.on('close', scheduleReconnect);
+    ws.on('error', () => { try { ws.close(); } catch {} });
+  }
+
+  function scheduleReconnect() {
+    if (closed) return;
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connect, 5000);
+  }
+
+  connect();
+
+  return () => {
+    closed = true;
+    clearTimeout(reconnectTimer);
+    if (ws) { try { ws.removeAllListeners(); ws.close(); } catch {} }
+  };
+}
+
+module.exports = { type: 'homeassistant', fetchItems, subscribe };

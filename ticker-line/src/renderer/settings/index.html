@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src data:;" />
+  <title>TickerLine — instellingen</title>
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">TickerLine</div>
+    <label class="master">
+      <input type="checkbox" id="master-toggle" />
+      <span id="master-label">Tickerbalk aan</span>
+    </label>
+  </header>
+
+  <nav class="tabs">
+    <button data-tab="appearance" class="active">Weergave</button>
+    <button data-tab="sources">Bronnen</button>
+    <button data-tab="general">Algemeen</button>
+  </nav>
+
+  <main>
+    <section id="tab-appearance" class="tab active">
+      <div class="preview"><div class="preview-track" id="preview-track">Voorbeeldtekst · TickerLine · 12:00 · nieuws · weer · beurs</div></div>
+      <div class="grid" id="appearance-grid"></div>
+      <div id="fragment-overrides"></div>
+    </section>
+
+    <section id="tab-sources" class="tab">
+      <div class="row-between">
+        <h2>Bronnen</h2>
+        <div>
+          <select id="add-type"></select>
+          <button id="add-source">+ Bron toevoegen</button>
+          <button id="refresh-all" class="ghost">Alles verversen</button>
+        </div>
+      </div>
+      <div id="source-list"></div>
+    </section>
+
+    <section id="tab-general" class="tab">
+      <div class="grid" id="general-grid"></div>
+      <div class="row">
+        <button id="export-cfg" class="ghost">Config exporteren…</button>
+        <button id="import-cfg" class="ghost">Config importeren…</button>
+        <button id="open-log" class="ghost">Open logbestand</button>
+      </div>
+      <p class="hint" id="log-path"></p>
+    </section>
+  </main>
+
+  <script src="settings.js"></script>
+</body>
+</html>

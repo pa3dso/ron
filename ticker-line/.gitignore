@@ -1,0 +1,8 @@
+node_modules/
+dist/
+out/
+*.log
+.DS_Store
+# lokale runtime-config / secrets mochten ze ooit in de repo belanden
+config.local.json
+secrets.enc
