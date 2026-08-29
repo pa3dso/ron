@@ -74,7 +74,29 @@ een gewone onderaan-overlay.
 npm run dist
 ```
 
-Levert in `dist/` een NSIS-installer én een portable `.exe` (x64).
+Levert in `dist/` een NSIS-installer (`TickerLine Setup <versie>.exe`) én een
+portable `.exe` (x64). De build is **niet ondertekend**; bij uitrollen geeft
+Windows SmartScreen "onbekende uitgever" (Meer informatie → Toch uitvoeren).
+
+### Bekende bouwfout: `winCodeSign … Cannot create symbolic link`
+
+`electron-builder` haalt het pakket `winCodeSign` op; dat archief bevat
+macOS-symlinks en 7-Zip mag die op Windows niet aanmaken zonder de bevoegdheid
+*"symbolische koppelingen maken"* → de build stopt met `exit status 2`
+("Een van de vereiste bevoegdheden is niet aan de client toegekend").
+
+Oplossing — draai de build vanuit een **PowerShell als administrator**:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\electron-builder\Cache\winCodeSign" -ErrorAction SilentlyContinue
+cd $HOME\ticker-line-new
+npm.cmd run dist
+```
+
+Alternatief zonder admin: Windows-**Ontwikkelaarsmodus** aanzetten
+(Instellingen → Privacy en beveiliging → Voor ontwikkelaars), daarna dezelfde
+`Remove-Item` + `npm.cmd run dist`. `winCodeSign` wordt alleen voor het
+(overgeslagen) ondertekenen gebruikt; de installer zelf heeft het niet nodig.
 
 ## Architectuur
 
