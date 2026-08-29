@@ -13,6 +13,7 @@ const { EventEmitter } = require('events');
 const DEFAULTS = {
   enabled: true,
   display: 'primary', // 'primary' of een display-id (string)
+  displaySig: '', // "BxH@X,Y" van het gekozen scherm; om het na een id-wissel (reboot/slaapstand) terug te vinden
   hotkey: 'Control+Alt+T',
   autostart: false,
   debugLog: false, // schrijf een uitgebreid logbestand (ook via --log te forceren)
@@ -35,6 +36,7 @@ const DEFAULTS = {
     showSourceLabel: true,
     segments: 1, // 1, 2 of 3 fragmenten
     fragmentGap: 76, // px ruimte tussen fragmenten (~2 cm); toont alleen de achtergrond
+    blinkNew: true, // laat de tag van net-binnengekomen items even van licht naar donker knipperen
     // Per-fragment overrides; lege/afwezige sleutels erven de globale waarde hierboven.
     // fragments[0] = fragment 1, enz. Overschrijfbaar: speedPxPerSec, direction,
     // fontFamily, fontSize, fontWeight, textColor, bgColor, bgOpacity, itemGap,

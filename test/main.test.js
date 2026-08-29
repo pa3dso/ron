@@ -136,14 +136,33 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await H['config:set']({}, { scope: 'general', patch: { autostart: false } });
   ok('autostart uitzetten -> openAtLogin:false', mock.state.loginItem.openAtLogin === false);
 
-  console.log('\nscherm-keuze: onbekend scherm-id -> terug naar primair (nooit onzichtbaar)');
+  console.log('\nscherm-keuze: onbeschikbaar scherm -> balk tijdelijk op primair, keuze blijft bewaard');
   await H['config:set']({}, { scope: 'general', patch: { display: '999999999' } });
   await sleep(50);
   const dcfg = (await H['config:get']()).config;
-  ok('onbekend scherm-id automatisch teruggezet naar "primary"', dcfg.display === 'primary', dcfg.display);
+  ok('gekozen scherm-id blijft bewaard (herstel na slaapstand mogelijk)', dcfg.display === '999999999', dcfg.display);
   const tw = mock.state.windows.find((w) => !w._destroyed);
   const b = tw && tw.bounds;
-  ok('balk-bounds binnen het (enige) scherm', b && b.x === 0 && b.width === 1920, JSON.stringify(b));
+  ok('balk toch zichtbaar: bounds op het primaire scherm', b && b.x === 0 && b.width === 1920, JSON.stringify(b));
+
+  console.log('\nscherm onthouden na slaapstand: scherm-id wisselt -> teruggevonden via resolutie/positie');
+  await H['config:set']({}, { scope: 'general', patch: { display: '2' } });
+  await sleep(30);
+  let c3 = (await H['config:get']()).config;
+  ok('displaySig van het gekozen scherm onthouden', c3.displaySig === '2560x1440@1920,0', c3.displaySig);
+  // reboot/slaapstand nagebootst: scherm 2 krijgt een nieuw id, zelfde afmetingen + positie
+  mock.electron.screen.getAllDisplays()[1].id = 424242;
+  mock.electron.screen.emit('display-metrics-changed');
+  await sleep(30);
+  c3 = (await H['config:get']()).config;
+  ok('nieuw scherm-id overgenomen (balk komt terug op hetzelfde scherm)', c3.display === '424242', c3.display);
+  await H['config:set']({}, { scope: 'general', patch: { display: 'primary' } }); // opruimen voor de rest
+
+  console.log('\npowerMonitor: resume/unlock-screen -> balk opnieuw geplaatst (geen crash)');
+  mock.electron.powerMonitor.emit('resume');
+  mock.electron.powerMonitor.emit('unlock-screen');
+  await sleep(20);
+  ok('resume/unlock-screen zonder crash afgehandeld', true);
 
   console.log('\ncosmetica: fragmenten + logo');
   await H['config:set']({}, { scope: 'appearance', patch: { appearance: { segments: 3 } } });
@@ -162,6 +181,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok('fragment-overrides gepersisteerd', diskFr.appearance.fragments[1].speedPxPerSec === 40 && diskFr.appearance.fragmentGap === 80);
   const logoRes = await H['logo:pick'](); // mock-dialog geannuleerd -> null, geen crash
   ok('logo:pick zonder keuze -> null', logoRes === null);
+
+  console.log('\naggregator: alleen items van ná de vorige verversing laten knipperen');
+  {
+    const { Aggregator } = require('../src/main/aggregator');
+    const fakeCfg = { get: () => ({ itemTtlMinutes: 120, mergeMode: 'recency', sources: [{ id: 'q', enabled: true }] }) };
+    const agg = new Aggregator({ config: fakeCfg, secrets: { get: () => null } });
+    let last = [];
+    agg.on('items', (it) => { last = it; });
+    const src = { id: 'q', label: 'Q' };
+    agg._ingest(src, [{ text: 'een' }, { text: 'twee' }], true); // 1e lading
+    ok('1e lading knippert niet', last.length === 2 && last.every((i) => !i.fresh),
+      JSON.stringify(last.map((i) => [i.text, i.fresh])));
+    agg._ingest(src, [{ text: 'een' }, { text: 'twee' }, { text: 'drie' }], true); // 1 nieuw item
+    const fresh = last.filter((i) => i.fresh).map((i) => i.text);
+    ok('alleen het nieuwe item ("drie") knippert', fresh.length === 1 && fresh[0] === 'drie', JSON.stringify(fresh));
+    agg._ingest(src, [{ text: 'een' }, { text: 'twee' }, { text: 'drie' }], true); // niets nieuw
+    ok('na de volgende verversing knippert er niets meer', last.every((i) => !i.fresh),
+      JSON.stringify(last.map((i) => [i.text, i.fresh])));
+    agg.stop();
+  }
 
   console.log(`\n${passed} ok, ${failed} fout`);
   Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true });

@@ -17,6 +17,13 @@ schermbreedte, resolutie en DPI aan en kan met één handeling aan/uit.
   tekst-/achtergrondkleur, dekking, tussenruimte, scheidingsteken, pauze-bij-hover,
   tag tonen) zijn **per fragment** in te stellen: 1 fragment = 1 set, 3 fragmenten
   = 3 losse sets, elk apart opgeslagen (herstart-bestendig). Alles live.
+- **Nieuwe items vallen op**: de tag van berichten die ná de vorige verversing
+  binnenkwamen knippert kort van licht naar donker, tot de eerstvolgende verversing
+  (uit te zetten via Weergave → "Nieuwe items: tag laten knipperen").
+- **Scherm-keuze overleeft slaapstand**: het gekozen scherm wordt onthouden aan
+  resolutie + positie. Komt de monitor na een slaapstand of reboot met een ander
+  intern nummer terug, dan zoekt de balk hem daar weer op; is hij er even niet,
+  dan wacht de balk zichtbaar op het primaire scherm en springt terug zodra het kan.
 - **Per bron (tag)**: eigen kleur, lettertype en grootte voor het label, een
   optioneel **logo** (wordt bij het kiezen genormaliseerd naar 64 px hoog; geen
   logo → niets getoond), en in welk fragment de bron loopt.

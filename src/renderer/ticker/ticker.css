@@ -90,3 +90,16 @@ html, body {
 }
 
 .item .sep { opacity: 0.4; }
+
+/* Net binnengekomen bericht: de tag knippert even van licht naar donker zodat
+   het opvalt. Stopt vanzelf bij de volgende verversing (aggregator wist 'fresh'). */
+@keyframes tag-blink {
+  0%, 100% { filter: brightness(1.85); }
+  50%      { filter: brightness(0.5); }
+}
+.blink-new .item.fresh .label {
+  animation: tag-blink 0.9s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .blink-new .item.fresh .label { animation: none; }
+}

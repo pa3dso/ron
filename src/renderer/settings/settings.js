@@ -118,6 +118,7 @@ const BAR_CONTROLS = [
   { key: 'barHeight', label: 'Balkhoogte (px)', type: 'range', min: 16, max: 90, step: 1 },
   { key: 'segments', label: 'Aantal fragmenten', type: 'select', options: [[1, '1'], [2, '2'], [3, '3']] },
   { key: 'fragmentGap', label: 'Ruimte tussen fragmenten (px)', type: 'range', min: 0, max: 200, step: 4 },
+  { key: 'blinkNew', label: 'Nieuwe items: tag laten knipperen', type: 'bool' },
   { key: 'windowTransparent', label: 'Doorzichtig venster', type: 'bool' },
 ];
 

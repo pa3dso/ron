@@ -102,6 +102,7 @@ function makeElectronMock(opts = {}) {
     Menu: { buildFromTemplate: (t) => ({ items: t }) },
     nativeImage: { createFromPath: () => ({ isEmpty: () => true }), createEmpty: () => ({ isEmpty: () => true }) },
     globalShortcut: { register: () => true, unregister() {}, unregisterAll() {} },
+    powerMonitor: mk(),
     safeStorage: {
       isEncryptionAvailable: () => false,
       encryptString: (s) => Buffer.from(s),

@@ -8,6 +8,10 @@ function hash(s) {
   return crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 }
 
+// Hoe lang de tag van een net-binnengekomen item blijft knipperen als er géén
+// volgende verversing komt om het te wissen (bv. Home Assistant-meldingen).
+const FRESH_TTL_MS = 120 * 1000;
+
 /**
  * Beheert alle bronnen: pollt op interval, luistert op realtime-subscriptions en
  * bestandswijzigingen, ontdubbelt, mengt en zendt de samengevoegde itemlijst uit.
@@ -25,6 +29,8 @@ class Aggregator extends EventEmitter {
     this.disposers = new Map(); // sourceId -> stop-fn (subscribe/watch)
     this.buckets = new Map(); // sourceId -> Map(hash -> item)
     this._inflight = new Set(); // sourceId's met een lopende ophaalronde
+    this._seen = new Set(); // sourceId's die minstens één lading hebben gehad (1e lading knippert niet)
+    this._freshTimer = null; // eenmalige her-merge om uitgeknipperde items te laten stoppen
     this.status = {};
     this.running = false;
   }
@@ -41,6 +47,8 @@ class Aggregator extends EventEmitter {
     for (const d of this.disposers.values()) { try { d(); } catch {} }
     this.timers.clear();
     this.disposers.clear();
+    clearTimeout(this._freshTimer);
+    this._freshTimer = null;
   }
 
   /** Alleen opnieuw mengen/uitzenden (bv. na wijziging mergeMode of TTL). */
@@ -149,16 +157,24 @@ class Aggregator extends EventEmitter {
 
   _ingest(source, items, replace = false) {
     if (!Array.isArray(items) || items.length === 0) {
-      if (replace) this._emitMerged();
+      if (replace) { this._seen.add(source.id); this._emitMerged(); }
       return;
     }
     const bucket = this._bucket(source.id);
     const now = Date.now();
+    const firstLoad = !this._seen.has(source.id); // 1e lading van deze bron -> niet knipperen
+    this._seen.add(source.id);
+    const prev = replace ? new Map(bucket) : null;
     if (replace) bucket.clear();
+    let anyFresh = false;
     for (const it of items) {
       const text = (it.text || '').trim();
       if (!text) continue;
       const h = hash(source.id + '|' + text);
+      const old = prev ? prev.get(h) : bucket.get(h);
+      // "vers" = sinds de vorige verversing nieuw binnengekomen (nooit bij de 1e lading).
+      const fresh = !old && !firstLoad;
+      if (fresh) anyFresh = true;
       bucket.set(h, {
         id: source.id + ':' + h,
         text,
@@ -170,9 +186,18 @@ class Aggregator extends EventEmitter {
         logoData: source.logoData || null,
         segment: Number(source.segment) || 1,
         sourceId: source.id,
-        ts: it.ts || now, // publicatietijd (voor sorteren op recentheid)
-        addedAt: now,      // wanneer wij het zagen (voor de bewaartijd/TTL)
+        ts: it.ts || now,                       // publicatietijd (voor sorteren op recentheid)
+        addedAt: old ? (old.addedAt || now) : now, // wanneer wij het zagen (voor de bewaartijd/TTL)
+        fresh,                                  // laat de tag knipperen tot de volgende verversing
+        freshAt: fresh ? now : (old ? old.freshAt || 0 : 0),
       });
+    }
+    // Vangnet voor bronnen zonder periodieke verversing (bv. HA-websocket): na
+    // FRESH_TTL_MS één keer opnieuw mengen zodat het knipperen dan tóch stopt.
+    if (anyFresh) {
+      clearTimeout(this._freshTimer);
+      this._freshTimer = setTimeout(() => this._emitMerged(), FRESH_TTL_MS + 500);
+      if (this._freshTimer.unref) this._freshTimer.unref();
     }
     this._emitMerged();
   }
@@ -195,8 +220,13 @@ class Aggregator extends EventEmitter {
       if (!bucket) continue;
       // TTL telt vanaf ingest-tijd (addedAt), niet vanaf de publicatiedatum:
       // een RSS-kop van vanmorgen mag niet meteen sneuvelen bij een lage TTL.
+      const now = Date.now();
+      for (const [h, x] of bucket) {
+        if ((x.addedAt || x.ts) < cutoff) { bucket.delete(h); continue; }
+        // knipperende tag laten stoppen zodra hij lang genoeg heeft gestaan
+        if (x.fresh && x.freshAt && now - x.freshAt > FRESH_TTL_MS) x.fresh = false;
+      }
       const arr = [...bucket.values()].filter((x) => (x.addedAt || x.ts) >= cutoff);
-      for (const [h, x] of bucket) if ((x.addedAt || x.ts) < cutoff) bucket.delete(h);
       arr.sort((a, b) => b.ts - a.ts);
       if (arr.length) perSource.push(arr);
     }

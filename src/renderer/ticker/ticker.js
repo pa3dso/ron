@@ -56,6 +56,7 @@ function applyStyle(s) {
   root.style.setProperty('--item-gap', (Number(style.itemGap) || 60) + 'px');
   root.style.setProperty('--bg', hexToRgba(style.bgColor || '#101014', style.bgOpacity));
   root.style.setProperty('--fragment-gap', (segCount > 1 ? Math.max(0, Number(style.fragmentGap) || 0) : 0) + 'px');
+  root.classList.toggle('blink-new', style.blinkNew !== false);
 
   ensureSegments(segCount);
 
@@ -123,7 +124,7 @@ function distribute(items) {
 
 function makeItemEl(it, sep, showLabel) {
   const el = document.createElement('span');
-  el.className = 'item';
+  el.className = it.fresh ? 'item fresh' : 'item';
 
   if (it.logoData) {
     const img = document.createElement('img');
@@ -211,7 +212,7 @@ if (window.ticker) {
     const arr = Array.isArray(next) ? next : [];
     const key = JSON.stringify(arr.map((i) => [
       i.id, i.text, i.label, i.color, i.segment || 1,
-      i.labelFont || '', i.labelSize || '',
+      i.labelFont || '', i.labelSize || '', i.fresh ? 1 : 0,
       (i.logoData || '').length + ':' + (i.logoData || '').slice(-24),
     ]));
     if (key === itemsKey) return;

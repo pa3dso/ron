@@ -165,6 +165,30 @@ async function tickerTests() {
   ok('bij 1 fragment is --fragment-gap 0px', window.document.documentElement.style.getPropertyValue('--fragment-gap').trim() === '0px');
   ok('terug naar 1 fragment', window.document.querySelectorAll('#bar .segment').length === 1);
 
+  // --- knipperende tag voor net-binnengekomen items ------------------------
+  console.log('\nticker.js — nieuwe items laten de tag knipperen');
+  styleCb({ ...style2(), segments: 1, blinkNew: true });
+  itemsCb([
+    { id: 'n1:1', text: 'Vers bericht', label: 'NIEUW', color: '#fff', ts: Date.now(), segment: 1, fresh: true },
+    { id: 'n2:1', text: 'Oud bericht', label: 'OUD', color: '#fff', ts: Date.now(), segment: 1, fresh: false },
+  ]);
+  ok('root heeft klasse blink-new', window.document.documentElement.classList.contains('blink-new'));
+  const freshItems = [...window.document.querySelectorAll('.seg-track .item.fresh')];
+  ok('vers item krijgt .fresh', freshItems.length >= 1 && freshItems.every((n) => /Vers bericht/.test(n.textContent)),
+    'aantal .fresh: ' + freshItems.length);
+  ok('vers item heeft een tag (.label) om te knipperen', !!window.document.querySelector('.seg-track .item.fresh .label'));
+  ok('oud item krijgt géén .fresh',
+    [...window.document.querySelectorAll('.seg-track .item')].some((n) => /Oud bericht/.test(n.textContent) && !n.classList.contains('fresh')));
+
+  // uitgeschakeld -> geen blink-new klasse, dus geen animatie
+  styleCb({ ...style2(), segments: 1, blinkNew: false });
+  ok('blinkNew:false -> geen blink-new klasse', !window.document.documentElement.classList.contains('blink-new'));
+
+  // fresh weer weg (na volgende verversing) -> item verliest .fresh
+  styleCb({ ...style2(), segments: 1, blinkNew: true });
+  itemsCb([{ id: 'n1:1', text: 'Vers bericht', label: 'NIEUW', color: '#fff', ts: Date.now(), segment: 1, fresh: false }]);
+  ok('na verversing knippert het item niet meer', !window.document.querySelector('.seg-track .item.fresh'));
+
   function style2() {
     return { speedPxPerSec: 150, barHeight: 40, fontFamily: 'Arial', fontSize: 20, fontWeight: '600',
       textColor: '#fff', bgColor: '#000', bgOpacity: 1, itemGap: 60, separator: ' | ',
@@ -289,6 +313,7 @@ async function settingsTests() {
   // cosmetica-velden aanwezig
   ok('aantal-fragmenten in Weergave', !!window.document.getElementById('ap-segments'));
   ok('fragmentruimte-veld in Weergave', !!window.document.getElementById('ap-fragmentGap'));
+  ok('knipper-nieuwe-items-toggle in Weergave', !!window.document.getElementById('ap-blinkNew'));
 
   // 3 fragmenten -> precies 3 instelling-blokken, elk veld direct bewerkbaar
   const segSel = window.document.getElementById('ap-segments');

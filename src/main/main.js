@@ -2,7 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, screen, dialog, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, dialog, shell, nativeImage, powerMonitor } = require('electron');
 
 const CH = require('./ipc');
 const { Config } = require('./config');
@@ -87,6 +87,22 @@ function init() {
 
   for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) {
     screen.on(ev, () => { layoutTicker(); setTimeout(ensureTickerOnScreen, 300); });
+  }
+
+  // Na een slaapstand / vergrendeld scherm: de monitor(en) worden vaak pas een paar
+  // seconden later weer gemeld. Meerdere keren opnieuw plaatsen zodat de balk terugkomt
+  // op het scherm waar hij liep (targetDisplay() herkent dat aan resolutie + positie).
+  try {
+    for (const ev of ['resume', 'unlock-screen']) {
+      powerMonitor.on(ev, () => {
+        console.log(`[power] ${ev} -> balk opnieuw plaatsen`);
+        for (const ms of [400, 2000, 6000]) {
+          setTimeout(() => { layoutTicker(); ensureTickerOnScreen(); }, ms);
+        }
+      });
+    }
+  } catch (e) {
+    console.error('[power] powerMonitor niet beschikbaar:', e.message);
   }
 
   // --- niet-essentieel: tray, sneltoets, autostart (mogen falen) ------------
@@ -179,16 +195,36 @@ function createTickerWindow() {
   });
 }
 
+// "BxH@X,Y" — genoeg om een scherm na een id-wissel te herkennen aan resolutie + positie.
+function displaySig(d) {
+  return `${d.size.width}x${d.size.height}@${d.bounds.x},${d.bounds.y}`;
+}
+
 function targetDisplay() {
   const cfg = config.get();
   const displays = screen.getAllDisplays();
   if (cfg.display && cfg.display !== 'primary') {
-    const d = displays.find((x) => String(x.id) === String(cfg.display));
-    if (d) return d;
-    // Opgeslagen scherm-id bestaat niet meer (bv. na een reboot of het loskoppelen
-    // van een monitor) -> terugvallen op het primaire scherm i.p.v. onzichtbaar zijn.
-    console.warn(`[layout] opgeslagen scherm-id "${cfg.display}" niet gevonden; val terug op primair scherm`);
-    config.set({ display: 'primary' });
+    const byId = displays.find((x) => String(x.id) === String(cfg.display));
+    if (byId) {
+      const sig = displaySig(byId);
+      if (cfg.displaySig !== sig) config.set({ displaySig: sig }); // onthouden voor na een slaapstand/reboot
+      return byId;
+    }
+    // Scherm-id niet gevonden. Schermnummers wisselen soms na een reboot of nadat
+    // een monitor uit/aan is geweest (slaapstand) -> herken het oorspronkelijke
+    // scherm aan resolutie + positie en neem het nieuwe id over.
+    if (cfg.displaySig) {
+      const bySig = displays.find((x) => displaySig(x) === cfg.displaySig);
+      if (bySig) {
+        console.warn(`[layout] scherm-id "${cfg.display}" gewijzigd -> teruggevonden als ${bySig.id} (${cfg.displaySig})`);
+        config.set({ display: String(bySig.id) });
+        return bySig;
+      }
+    }
+    // Nog niet beschikbaar (bv. net uit slaapstand, de monitor is nog niet wakker).
+    // De keuze NIET overschrijven: zodra het scherm terugkomt vuurt er een
+    // display-event en zet layoutTicker() de balk er vanzelf weer op.
+    console.warn(`[layout] gekozen scherm "${cfg.display}" is nu niet beschikbaar; balk tijdelijk op het primaire scherm`);
   }
   return screen.getPrimaryDisplay();
 }
@@ -237,10 +273,12 @@ function ensureTickerOnScreen() {
     return wb.x < a.x + a.width && wb.x + wb.width > a.x && wb.y < a.y + a.height && wb.y + wb.height > a.y;
   });
   if (!onAny) {
-    console.warn('[layout] balk viel buiten alle schermen; teruggezet naar primair scherm');
-    config.set({ display: 'primary' });
+    console.warn('[layout] balk viel buiten alle schermen; opnieuw plaatsen');
+    // NIET config.display overschrijven: targetDisplay() valt zelf veilig terug op
+    // het primaire scherm zolang het gekozen scherm er (nog) niet is, en herstelt
+    // de balk zodra dat scherm weer opduikt.
     layoutTicker();
-    tickerWin.showInactive();
+    if (config.get().enabled) tickerWin.showInactive();
   }
 }
 
