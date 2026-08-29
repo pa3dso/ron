@@ -4,6 +4,9 @@ Een zelfstandige **desktop-tickerbalk voor Windows 11**: een horizontaal scrolle
 nieuwsregel onderaan het scherm, los van welke browser dan ook. De balk past zich aan
 schermbreedte, resolutie en DPI aan en kan met één handeling aan/uit.
 
+> **Nieuwe gebruiker?** Zie [`docs/HANDLEIDING.md`](docs/HANDLEIDING.md) voor
+> installeren, bronnen instellen, weergave en probleemoplossing (met schema's).
+
 ## Functies
 
 - **Onderaan-het-scherm balk** met echte Windows *AppBar*-registratie: het bureaublad-
