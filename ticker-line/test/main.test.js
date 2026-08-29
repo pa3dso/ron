@@ -202,6 +202,33 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     agg.stop();
   }
 
+  console.log('\nHome Assistant push: tickerline_notify-event -> tickeritem');
+  {
+    const ha = require('../src/main/sources/homeassistant');
+    ok('standaard-eventnaam is tickerline_notify', ha.DEFAULT_PUSH_EVENT === 'tickerline_notify');
+    ok('titel + bericht', ha.pushItemFromEvent({ title: 'Wasmachine', message: 'Klaar' }).text === 'Wasmachine: Klaar');
+    ok('alleen bericht', ha.pushItemFromEvent({ message: 'Voordeur geopend' }).text === 'Voordeur geopend');
+    ok('leeg -> null', ha.pushItemFromEvent({}) === null);
+    ok('niet-object -> null', ha.pushItemFromEvent(undefined) === null);
+    ok('HTML wordt gestript', !/[<>]/.test(ha.pushItemFromEvent({ message: '<b>hoi</b><script>x()</script>' }).text));
+    ok('inkorten tot maxLen', ha.pushItemFromEvent({ message: 'x'.repeat(400) }, { maxLen: 50 }).text.length <= 50);
+    const none = await ha.fetchItems(
+      { cfg: { baseUrl: 'http://ha.invalid:8123', mode: 'push', pushEvent: 'tickerline_notify' }, maxItems: 5 },
+      { getSecret: () => 'tok' },
+    );
+    ok('push-modus pollt niets (fetchItems -> [])', Array.isArray(none) && none.length === 0);
+  }
+
+  console.log('\nschema: Home Assistant kent de push-modus + pushEvent-veld');
+  {
+    const { SCHEMAS } = require('../src/main/sources');
+    const modeField = SCHEMAS.homeassistant.fields.find((f) => f.key === 'mode');
+    ok('mode-optie "push" aanwezig', modeField.options.includes('push'), JSON.stringify(modeField.options));
+    const pe = SCHEMAS.homeassistant.fields.find((f) => f.key === 'pushEvent');
+    ok('pushEvent-veld met default tickerline_notify, when mode=push',
+      pe && pe.default === 'tickerline_notify' && pe.when && pe.when.mode === 'push', JSON.stringify(pe));
+  }
+
   console.log(`\n${passed} ok, ${failed} fout`);
   Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true });
   try { fs.rmSync(userData, { recursive: true, force: true }); } catch {}

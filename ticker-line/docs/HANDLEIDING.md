@@ -104,10 +104,25 @@ getoond), in welk **fragment** de bron loopt, het **ververs-interval** en het
 | Type | Belangrijkste velden | Opmerking |
 | --- | --- | --- |
 | **RSS / Atom** | Feed-URL · Toon *titel* of *titel + samenvatting* | HTML wordt verwijderd |
-| **Home Assistant** | Basis-URL (`https://ha:8123`) · Modus *notifications* of *entities* · Long-lived token | `persistent_notification`-meldingen komen near-realtime binnen |
+| **Home Assistant** | Basis-URL (`https://ha:8123`) · Modus *notifications* / *push* / *entities* · Long-lived token | *notifications* = `persistent_notification` (sidebar); *push* = companion-app-/notify-meldingen via een eigen HA-event |
 | **E-mail (alleen onderwerp)** | IMAP-server · poort (`993` = TLS, `143` = STARTTLS) · gebruiker · wachtwoord · *Welke berichten*: `recent` / `unseen` / `sinceHours` | **alleen de onderwerpregel** wordt opgehaald — nooit de berichttekst |
 | **Tekstbestand** | Pad naar `.txt` · Splitsen *per regel* of *als geheel* | volgt wijzigingen aan het bestand automatisch |
 | **Web-element (F12-picker)** | Pagina-URL · *JavaScript uitvoeren* · **Selecteer elementen** | je klikt op de pagina de stukjes tekst aan die je wilt tonen |
+
+### Home Assistant: companion-app / push-meldingen
+
+Meldingen die HA naar de **companion-app** (telefoon) pusht, gaan via een
+serviceoproep `notify.mobile_app_…` — die maakt géén `persistent_notification` en
+verandert géén entity, dus de modus *notifications* ziet ze niet.
+
+Kies daarom **Modus = push**. De app abonneert zich dan **uitsluitend** op één
+eigen HA-event (standaard `tickerline_notify`) en toont `title` + `message`
+daaruit. Aan de HA-kant zet je een kleine automation of script dat notify-meldingen
+als dat event opnieuw uitzendt — de kant-en-klare YAML (vang-alles óf per actie)
+staat in [`docs/homeassistant/README.md`](homeassistant/README.md).
+
+Gebruik een `https://` basis-URL zodat de websocket versleuteld is (`wss://`), en
+zet het ververs-interval op `0` (push heeft geen poll).
 
 ### E-mail: uitsluitend het onderwerp
 

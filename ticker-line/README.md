@@ -34,8 +34,10 @@ schermbreedte, resolutie en DPI aan en kan met één handeling aan/uit.
   interval en max. aantal items. Mengmodus: om beurten / nieuwste eerst / bronvolgorde.
 - **Bronnen**:
   - **RSS / Atom** — titel (of titel + samenvatting).
-  - **Home Assistant** — `persistent_notification`-meldingen (near-realtime via websocket)
-    of gekozen entiteiten. Long-lived access token.
+  - **Home Assistant** — `persistent_notification`-meldingen (near-realtime via websocket),
+    **companion-app-/push-meldingen** via een eigen HA-event `tickerline_notify`
+    (modus *push*, zie [`docs/homeassistant/`](docs/homeassistant/README.md)), of gekozen
+    entiteiten. Long-lived access token.
   - **E-mail** — IMAP naar `mail.pa3dso.nl`, **alleen het onderwerp** van berichten
     (ongelezen, of sinds N uur). De body wordt nooit opgehaald.
   - **Tekstbestand** — een `.txt` (per regel of als geheel), volgt wijzigingen.

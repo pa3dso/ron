@@ -26,8 +26,9 @@ const SCHEMAS = {
     label: 'Home Assistant',
     fields: [
       { key: 'baseUrl', label: 'Basis-URL (https://ha:8123)', type: 'text', required: true },
-      { key: 'mode', label: 'Modus', type: 'select', options: ['notifications', 'entities'], default: 'notifications' },
+      { key: 'mode', label: 'Modus', type: 'select', options: ['notifications', 'push', 'entities'], default: 'notifications' },
       { key: 'entities', label: 'Entiteiten (komma-gescheiden)', type: 'csv', when: { mode: 'entities' } },
+      { key: 'pushEvent', label: 'HA custom-event (push)', type: 'text', default: 'tickerline_notify', when: { mode: 'push' } },
       { key: 'token', label: 'Long-lived token', type: 'secret', secretName: 'token', required: true },
     ],
   },
