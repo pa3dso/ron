@@ -117,6 +117,53 @@ wordt versleuteld bewaard met Windows DPAPI (`secrets.enc`), niet in `config.jso
 Werkt de verbinding niet meteen: controleer poort/TLS met **Testen**; een server
 zonder STARTTLS op poort 143 vereist het vinkje *"Onversleuteld toestaan"*.
 
+### Andere mailservers (Gmail, Outlook, …)
+
+De e-mailbron is een gewone IMAP-client — er is **geen aanpassing nodig** om een
+andere server te gebruiken. Voeg simpelweg nóg een bron **"E-mail (alleen
+onderwerp)"** toe met de gegevens van die server. `mail.pa3dso.nl` is alleen de
+standaardwaarde in het veld.
+
+**Beperking:** de bron logt in met gebruikersnaam + wachtwoord (geen OAuth). Dat werkt
+met Gmail, persoonlijke Outlook.com, Yahoo en iCloud **mits je een app-wachtwoord
+gebruikt**, en met elke eigen/generieke IMAP-server met een gewoon wachtwoord. Het
+werkt **niet** met Microsoft 365 werk-/school-accounts (die verplichten OAuth).
+
+#### Gmail — voorbeeld voor `ron.werther@gmail.com`
+
+1. Zet **Verificatie in 2 stappen** aan (`myaccount.google.com` → Beveiliging).
+2. Ga naar `myaccount.google.com/apppasswords`, naam `TickerLine` → **Maken**, en
+   kopieer de 16-tekens code (getoond als `abcd efgh ijkl mnop` — spaties mogen weg).
+3. Voeg een e-mailbron toe met onderstaande velden, klik **Testen**, dan **Opslaan**.
+
+| Veld | Waarde |
+| --- | --- |
+| IMAP-server | `imap.gmail.com` |
+| Poort | `993` |
+| Impliciete TLS (poort 993) | aan |
+| Certificaat niet verifiëren | uit |
+| Onversleuteld toestaan | uit |
+| Gebruiker | `ron.werther@gmail.com` |
+| Wachtwoord | het **app-wachtwoord** (16 tekens — niet je Google-wachtwoord) |
+| Spaties om wachtwoord negeren | aan |
+| Map | `INBOX` |
+| Welke berichten | `recent` (of `unseen` voor alleen ongelezen) |
+
+IMAP staat bij Gmail tegenwoordig altijd aan. Je gewone Google-wachtwoord geeft
+"inloggen geweigerd" — gebruik het app-wachtwoord. Een Gmail-label kan ook als
+mapnaam, bv. `[Gmail]/Belangrijk`.
+
+#### Overige servers (zelfde stramien, alleen de server-host verschilt)
+
+| Provider | IMAP-server | Poort / TLS | Wachtwoord |
+| --- | --- | --- | --- |
+| Outlook.com (persoonlijk) | `outlook.office365.com` | 993 / TLS | app-wachtwoord (2FA vereist) |
+| Yahoo Mail | `imap.mail.yahoo.com` | 993 / TLS | app-wachtwoord |
+| iCloud Mail | `imap.mail.me.com` | 993 / TLS | app-specifiek wachtwoord |
+| Eigen IMAP-server | *jouw host* | 993 (TLS) of 143 (STARTTLS) | gewoon wachtwoord |
+
+Voor elke e-mailbron geldt: alleen de onderwerpregel wordt opgehaald, nooit de inhoud.
+
 ### Web-element picker ("F12")
 
 ```mermaid
