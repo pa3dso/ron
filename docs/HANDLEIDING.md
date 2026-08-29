@@ -25,9 +25,9 @@ flowchart LR
     TXT["Tekstbestand"]
     WEB["Web-element (F12-picker)"]
   end
-  B --> AGG["Aggregator\nophalen · ontdubbelen · mengen"]
-  AGG --> BAR["Tickerbalk\n1 – 3 fragmenten"]
-  BAR --> SCR["Gekozen scherm\nonderaan, schermruimte gereserveerd"]
+  B --> AGG["Aggregator<br/>ophalen · ontdubbelen · mengen"]
+  AGG --> BAR["Tickerbalk<br/>1 – 3 fragmenten"]
+  BAR --> SCR["Gekozen scherm<br/>onderaan, schermruimte gereserveerd"]
   TRAY["Tray-icoon · sneltoets · schakelaar"] -->|aan / uit| BAR
 ```
 
