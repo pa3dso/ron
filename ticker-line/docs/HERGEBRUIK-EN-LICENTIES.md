@@ -1,4 +1,4 @@
-# Hergebruik &amp; licenties
+# Hergebruik & licenties
 
 Deze pagina beschrijft wat je meelevert als je TickerLine distribueert of hergebruikt,
 welke licenties gelden, en hoe de app met gegevens omgaat. Bedoeld voor gebruikers én
@@ -57,7 +57,7 @@ standaard Electron-build). `electron-builder` plaatst automatisch een
 - **Code-signing** — de meegeleverde build is *niet* ondertekend; distribueer bij
   voorkeur met een eigen certificaat om SmartScreen-waarschuwingen te voorkomen.
 
-## Gegevens &amp; privacy
+## Gegevens & privacy
 
 - **Geen telemetrie, geen "phone home".** De app stuurt niets naar de maker of naar
   derden. Al het netwerkverkeer gaat naar de bronnen die de gebruiker zelf instelt:

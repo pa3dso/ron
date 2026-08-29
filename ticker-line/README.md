@@ -78,7 +78,7 @@ zie [`docs/BIJWERKEN.md`](docs/BIJWERKEN.md).
 Waarom deze app op Electron draait (en wanneer je dat zou herzien): zie
 [`docs/ARCHITECTUURKEUZE.md`](docs/ARCHITECTUURKEUZE.md).
 
-## Licentie &amp; hergebruik
+## Licentie & hergebruik
 
 MIT — zie [`LICENSE`](LICENSE). Wat je meelevert bij distributie (o.a. de verplichte
 `LICENSES.chromium.html` uit de Electron-build), de licenties van alle componenten, de
