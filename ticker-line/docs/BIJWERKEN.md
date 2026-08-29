@@ -9,61 +9,52 @@ In alle commando's is `<TOKEN>` een **classic** Personal Access Token met scope
 
 ---
 
-## 1. Eenmalig — échte historie importeren
+## 1. Historie-import — ✔ gedaan (2026-08-29)
 
-Bij de eerste keer is ticker-line als één "Add"-commit in `ron` gezet. Vervang die
-platte kopie door een **subtree-import**, zodat de volledige commit-historie onder
-`ticker-line/` komt te staan en GitHubs *History* / *Blame* / *Compare* per bestand
-werken.
+De volledige commit-historie van ticker-line staat via een `git subtree`-import in
+`pa3dso/ron` (merge-commit *"Add 'ticker-line/' from commit …"*). GitHubs
+repo-brede commits-overzicht en de network-graph tonen alle commits; dit hoeft niet
+nog eens. Ter referentie was het:
 
 ```bash
-cd /home/ron
-git clone https://<TOKEN>@github.com/pa3dso/ron.git
-cd ron
-git rm -r ticker-line
-git commit -m "ticker-line: platte kopie vervangen door subtree-import"
-git remote add tl /home/ron/ticker-line
-git fetch tl
-git subtree add --prefix=ticker-line tl/main
-git remote remove tl
-git push
+cd /home/ron/ron
+git rm -r ticker-line && git commit -m "platte kopie vervangen door subtree-import"
+git remote add tl <pad-naar-de-standalone-repo>
+git fetch tl && git subtree add --prefix=ticker-line tl/main
+git remote remove tl && git push
 ```
-
-Daarna bevat `pa3dso/ron` de hele geschiedenis van ticker-line onder de submap.
 
 ---
 
 ## 2. Dagelijkse workflow
 
-### Model A — werk direct in de monorepo (aanbevolen)
+Werk direct in **`/home/ron/ron/ticker-line/`**. De oude standalone repo is
+gearchiveerd in `/home/ron/archief/` (git-bundle + zip) en niet meer nodig.
 
-`/home/ron/ron/ticker-line/` wordt de werkmap. De losse repo
-`/home/ron/ticker-line` mag je archiveren; de historie zit nu in `ron`.
+Eenmalig inloggen onthouden:
+
+```bash
+git -C /home/ron/ron config credential.helper store
+```
+
+Bij de eerste `git push` vul je in: **Username** `pa3dso`, **Password** = je classic
+token. Daarna onthoudt git het.
+
+Elke wijziging:
 
 ```bash
 cd /home/ron/ron
-git pull                                   # eerst bijwerken
+git pull
 cd ticker-line
+npm ci                                       # eerste keer, voor de tests
 #   ... code / docs wijzigen ...
-npm test                                    # 42 main + 75 renderer
+npm test                                     # 42 main + 75 renderer
 git add -A
 git commit -m "ticker-line: <wat je deed>"
 cd .. && git push
 ```
 
 Gewone git — elke wijziging is per bestand zichtbaar op GitHub.
-
-### Model B — losse repo behouden, syncen met subtree
-
-Blijf in `/home/ron/ticker-line` committen en breng het daarna over:
-
-```bash
-cd /home/ron/ron && git pull
-git subtree pull --prefix=ticker-line /home/ron/ticker-line main -m "ticker-line: sync"
-git push
-```
-
-Meer gedoe; alleen zinvol als je de standalone repo apart wilt houden.
 
 ---
 
